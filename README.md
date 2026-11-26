@@ -5,7 +5,7 @@
 > **UEFI Firmware Required:** This project boots via our custom EDK2 UEFI with 10 GiB RAM support and triple-boot menu:
 > 👉 **[param0/Nubia-Z60-Ultra-UEFI](https://github.com/param0/Nubia-Z60-Ultra-UEFI)**
 
-Mainline **Linux `7.2.0-rc5`** + **Arch Linux ARM (`aarch64`)** + **Phosh 0.59** for **Nubia Z60 Ultra (`cerro` / `NX721J`, Qualcomm SM8650 / Snapdragon 8 Gen 3)**, triple-booting alongside stock Android and **AERA Recovery**.
+Mainline **Linux `7.2.0-rc5`** + **Arch Linux ARM (`aarch64`)** + **Phosh 0.59** for **Nubia Z60 Ultra (`cerro` / `NX721J`, Qualcomm SM8650 / Snapdragon 8 Gen 3)**, triple-booting alongside stock Android and **[AERA Recovery](https://github.com/param0/aera-cerro-build)**.
 
 Prebuilt kernel (`Image`), Device Tree (`sm8650-nubia-cerro.dtb`), kernel modules (`modules-7.2.0-rc5-cerro-arch.tar.gz`), audio topology, UCM2, gestures, and systemd services are available in **[Releases](https://github.com/param0/Nubia-Z60-Ultra-ArchLinuxARM/releases)**.
 
@@ -48,6 +48,64 @@ Prebuilt kernel (`Image`), Device Tree (`sm8650-nubia-cerro.dtb`), kernel module
    - Enabled `dr_mode = "otg"`, `usb-role-switch`, `role-switch-default-mode = "peripheral"`, and built `exfat.ko` + `ntfs3.ko`.
 5. **Orientation-Aware Edge Back Gesture (`gestures/cerro-back-gesture.c`):**
    - Reads Goodix touchscreen directly, checks Mutter `DisplayConfig` for Portrait vs Landscape orientation, closes Stevia OSK first if open, otherwise sends Back (`Alt+Left` / `XF86Back`).
+
+## The Fixes, and Why Each Is Needed
+
+All of these were diagnosed directly on the device (kernel `dmesg`, QMI/IPA/ADSP diagnostics, ALSA UCM2, and live hardware testing):
+
+| # | Fix | Symptom without it |
+|---|---|---|
+| 1 | `panel-raydium-rm692h0.c`: drop `NO_EOT_PACKET`, keep `MIPI_DSI_MODE_LPM`, set `0x51` = `3515` | Native 120 Hz OLED stays completely black (`power_mode=0xff ret=-61`) |
+| 2 | `ipa_data-v5.5.c`: `AP_MODEM_RX` `23 → 24`, `MODEM_AP_RX` `21 → 22` + `99-cerro-ipa-pm.rules` | 4G LTE gets IPv4 & sends TX packets, but `RX = 0` (100% packet loss) and `systemctl reboot` hangs |
+| 3 | `cerro-modem-init.sh`: auto `uim-sim-power-off/on` if SIM falls back to `icc` | SIM occasionally stuck in 2G `icc` mode (`sim-missing` in ModemManager) after hard resets |
+| 4 | `SM8650-CERRO-tplg-sd1-mic.bin`: `TERTIARY_MI2S_TX` (21) → `TX_CODEC_DMA_TX_3` (120) | Microphone captures total silence (`rms = 0`) |
+| 5 | UCM2 `HiFi.conf`: `SWR_MIC4 → SWR_MIC0`, `ADC_LP → ADC_NORMAL`, exact control names + gain boost | On SM8650 LPASS v9.2, `SWR_MIC4` gives only a power-on pop then zeros; `alsaucm` fails on wrong names |
+| 6 | `sm8650-nubia-cerro.dts`: `dr_mode = "otg"`, `usb-role-switch`, `exfat.ko` + `ntfs3.ko` | USB-C flash drives (e.g. 120 GB exFAT/NTFS) are never powered or detected |
+| 7 | `mkfs.ext4 -O ^orphan_file` + ADB flash + online `resize2fs` | AERA Recovery `e2fsck 1.46.6` rejects modern ext4 `FEATURE_C12`; UEFI Mass Storage hits 90s watchdog |
+| 8 | `pacman.conf`: `DisableSandbox`, `IgnorePkg = linux-aarch64` + full `pacman -Syu` | `pacman` fails with Landlock sandbox error; partial upgrades break `kgx`/`gnome-control-center` |
+| 9 | Replace `squeekboard` with `stevia 0.59` + `cerro-back-gesture.c` | OSK fails to open or renders tiny; no edge back gesture or OSK swipe-to-close |
+| 10 | Mask `systemd-backlight`, add `cerro-brightness.service`, `hostnamectl chassis tablet` | Screen boots dim (`140`); `chassis handset` hides Phosh's Docked/Undocked quick-setting toggle |
+
+<details>
+<summary><b>Technical Deep-Dive: Every Problem Encountered, Root Cause & Exact Fix (Click to expand)</b></summary>
+
+### 1. Native 120 Hz Raydium RM692H0 OLED Black Screen Fix (`panel-raydium-rm692h0.c`)
+- **Problem:** With the initial `LOA_Nubia_Z60U` panel driver, DRM initialized but the OLED stayed completely black (`power_mode=0xff ret=-61`).
+- **Root Cause:** Comparing against the vendor panel DTSI revealed three mismatches:
+  1. The vendor panel expects End-of-Transmission packets (`qcom,mdss-dsi-tx-eot-append`), whereas the driver set `MIPI_DSI_MODE_NO_EOT_PACKET`.
+  2. Vendor DTSI specifies `qcom,bl-dcs-cmd-state = "dsi_lp_mode"` and `qcom,bl-dsc-cmd-state = "dsi_lp_mode"`, but `MIPI_DSI_MODE_LPM` was being cleared before DCS enable & brightness updates.
+  3. Initial brightness register `0x51` was too low on bring-up.
+- **Fix:** Removed `MIPI_DSI_MODE_NO_EOT_PACKET`, preserved `MIPI_DSI_MODE_LPM` across `rm692h0_enable()` and `rm692h0_bl_update_status()`, and initialized `0x51` to `0x0d, 0xbb` (`3515`). Result: native **`1116×2480 @ 120 Hz` (`power_mode=0x9c ret=0`), zero artifacts, full Adreno 750 (`FD750`) OpenGL ES 3.2 + Turnip Vulkan acceleration**.
+
+### 2. 4G LTE Data Plane `RX = 0` & Soft-Reboot Hang Fix (`ipa_data-v5.5.c`)
+- **Problem:** The modem registered on 4G LTE (YOTA `250 11`, 68% signal, CS+PS attached) and `qmapmux0.0` received a valid IPv4 address, gateway, and DNS — packets went out (`TX > 0`), but **zero packets came back (`RX = 0`)**. Furthermore, `systemctl reboot` hung at shutdown.
+- **Root Cause:** Upstream mainline Linux `drivers/net/ipa/data/ipa_data-v5.5.c` copied IPA v5.0 endpoint numbers verbatim (`AP_MODEM_RX = EP 23`, `MODEM_AP_RX = EP 21`). On SM8650 (IPA v5.5), `APPS_WAN_CONS` is **EP 24** (EP 23 is `APPS_WAN_COAL_CONS`) and `Q6_WAN_CONS` is **EP 22**. Linux was listening on the wrong hardware RX pipe and timing out on GSI channel STOP during reboot!
+- **Fix:** Patched `IPA_ENDPOINT_AP_MODEM_RX` `23 → 24` and `IPA_ENDPOINT_MODEM_AP_RX` `21 → 22` in `ipa_data-v5.5.c`, rebuilt `ipa.ko`, and added `/etc/udev/rules.d/99-cerro-ipa-pm.rules` (`power/control=on` for `3f40000.ipa`). Result: **0% packet loss (77 ms ping to 8.8.8.8), HTTPS/HTTP2 working, automatic NTP time sync over 4G LTE, and clean `systemctl reboot`**.
+- **SIM Slot Recovery (`cerro-modem-init.sh`):** After hard resets, SIM Slot 1 occasionally enumerated in legacy 2G `icc` mode (`Num apps: 0`). Added automatic `uim-sim-power-off=1` → `uim-sim-power-on=1` recovery before `ModemManager` starts, reliably activating `uicc` (USIM) on every boot.
+
+### 3. Stereo Speakers, Earpiece & Handset AMIC1 Microphone (`SM8650-CERRO-tplg-sd1-mic.bin` + UCM2)
+- **Speakers:** Deployed AW88261 smart PA firmware (`aw882xx_acf.bin`), SD1 topology, and ALSA UCM2 symlink (`Nubia-Z60Ultra-cerro.conf → SM8650-CERRO.conf`), enabling dual AW88261 stereo output (`Music`) and single Left handset receiver (`Earpiece`).
+- **Microphone Root Cause #1 (Topology):** The stock SD1 topology wired `MultiMedia2 Capture` to `TERTIARY_MI2S_TX` (DAI 21), which is silent on Z60U. We patched the binary AudioReach topology (`AR_TKN_DAI_INDEX 21 → 120`, `MODULE_ID_I2S_SOURCE 0x0700100B → MODULE_ID_CODEC_DMA_SOURCE 0x07001024`, `HW_IF_TYPE 6 → 1`, `HW_IF_IDX 2 → 4`, strings → `TX_CODEC_DMA_TX_3`), producing exact SHA256 `67a093d0...`.
+- **Microphone Root Cause #2 (UCM2 & LPASS v9.2):** Even after loading the new topology, recording produced only an initial ADC pop followed by digital zeros (`rms = 0.4`). Inspecting `sound/soc/codecs/lpass-tx-macro.c` (`tx_audio_map_v9_2`) and scanning `TX SMIC MUX0` revealed that on SM8650 `LPASS v9.2`, `ADC1_OUTPUT` (`TX SWR_INPUT0`) maps to **`SWR_MIC0`** (not `SWR_MIC4` as on older chips). Fixing UCM2 control names (`ADC1_MIXER Switch`, `ADC1 Switch/Volume`, `TX_DEC0 Volume`), switching `SWR_MIC4 → SWR_MIC0` and `ADC_LP → ADC_NORMAL`, and boosting gain (`ADC1 Volume 20`, `TX_DEC0 Volume 108`) brought live PipeWire mic capture to clean `rms ≈ 2024, peak ≈ 11676`.
+
+### 4. USB-C OTG Dual-Role + exFAT/NTFS3 + Charging
+- **Problem:** `&usb_1` in `sm8650-nubia-cerro.dts` was hardcoded to `dr_mode = "peripheral"`, so USB-C flash drives were never powered or detected.
+- **Fix:** Switched `&usb_1` to `dr_mode = "otg"`, `usb-role-switch`, `role-switch-default-mode = "peripheral"`, wired `&usb_1_dwc3_hs` and `&usb_dp_qmpphy_out` to `pmic_glink`, and built `exfat.ko` + `ntfs3.ko` modules. Verified live detection of a **120 GB Type-C flash drive** alongside normal charging.
+
+### 5. Arch Linux ARM, Phosh 0.59, Gestures & Quality-of-Life Fixes
+- **Rootfs Flashing & Ext4 `orphan_file`:** AERA Recovery's `e2fsck 1.46.6` rejected modern ext4 `FEATURE_C12` (`orphan_file`). Creating the 6 GiB `archroot.img` with `mkfs.ext4 -O ^orphan_file`, flashing via ADB (~230 MB/s), and running `resize2fs` online inside Arch solved it cleanly.
+- **`pacman` & Partial Upgrades:** Added `DisableSandbox` and `IgnorePkg = linux-aarch64` in `/etc/pacman.conf`, synced clock, populated `archlinuxarm` keyring, and ran a full `pacman -Syu` to resolve `glib2`/`gtk4` symbol mismatches.
+- **On-Screen Keyboard:** Replaced deprecated `squeekboard` with native **`stevia 0.59`** (`screen-keyboard-enabled=true`, `ignore-hw-keyboards=true`).
+- **Wi-Fi + USB Routing:** Extracted WCN7850 `board.bin` and removed `Gateway=` from `10-usb0.network` so USB Ethernet never hijacks Wi-Fi or 4G LTE default routes.
+- **Chassis & Brightness:** Masked `systemd-backlight@backlight:ae94000.dsi.0.service` (which restored dark `140` brightness), added `cerro-brightness.service` (`2400`), and set `hostnamectl chassis tablet` so Phosh keeps the **Docked / Undocked** toggle in Quick Settings.
+- **Edge Back Gesture (`cerro-back-gesture.c`):** Runs as `alarm` (`input` group), reads Goodix `/dev/input/event2`, queries `org.gnome.Mutter.DisplayConfig` to adapt swipe edges for Portrait vs Landscape, closes Stevia OSK first via `sm.puri.OSK0.SetVisible false`, and sends `wtype -M alt -k Left -m alt` + `XF86Back`.
+
+### 6. Cellular Voice Call Audio Research (Planned for v1.1)
+- Extracted stock `MTP_acdb_cal.acdb` read-only from Android `super/vendor_a`, built a `/dev/cerro_apm` GPR bridge in `snd-q6apm.ko` and `voice_bypass` in `q6apm-lpass-dais.ko`.
+- Successfully executed `OPEN → CONNECT → SET_CFG (VCPM VSID + TX_DEV_PP_CHANNEL_INFO + 19 ACDB params) → PREPARE → START → STOP → CLOSE` with `AR_EOK (0)` on all SM8650 `VOICE_CALL_RX/TX` subgraphs while locking `AW88261` onto the voice I2S clock.
+- Querying `VCPM_PARAM_ID_ACTIVE_CAL_KEYS` via `APM_CMD_GET_CFG` during a live call returned `AR_ENOTREADY (0x13)`, proving ADSP `VCPM` additionally requires registering the DMA-mapped `VCCD` calibration table (`VCPM_PARAM_ID_CAL_TABLE`). Deferred cleanly to `v1.1` so `v1.0` keeps PipeWire media + mic + VoIP 100% stable.
+
+</details>
 
 ---
 

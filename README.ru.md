@@ -5,7 +5,7 @@
 > **Требуется кастомный UEFI:** система запускается через наш EDK2 UEFI с поддержкой 10 ГБ ОЗУ и меню тройной загрузки:
 > 👉 **[param0/Nubia-Z60-Ultra-UEFI](https://github.com/param0/Nubia-Z60-Ultra-UEFI/blob/main/README.ru.md)**
 
-Mainline-ядро **Linux `7.2.0-rc5`** + **Arch Linux ARM (`aarch64`)** + **Phosh 0.59** для **Nubia Z60 Ultra (`cerro` / `NX721J`, Qualcomm SM8650 / Snapdragon 8 Gen 3)** с тройной загрузкой рядом со стоковым Android и **AERA Recovery**.
+Mainline-ядро **Linux `7.2.0-rc5`** + **Arch Linux ARM (`aarch64`)** + **Phosh 0.59** для **Nubia Z60 Ultra (`cerro` / `NX721J`, Qualcomm SM8650 / Snapdragon 8 Gen 3)** с тройной загрузкой рядом со стоковым Android и **[AERA Recovery](https://github.com/param0/aera-cerro-build)**.
 
 Готовые артефакты (ядро `Image`, дерево устройств `sm8650-nubia-cerro.dtb`, модули ядра `modules-7.2.0-rc5-cerro-arch.tar.gz`, аудио-топология, UCM2, демон жестов и systemd-сервисы) выложены в **[Релизах (Releases)](https://github.com/param0/Nubia-Z60-Ultra-ArchLinuxARM/releases)**.
 
@@ -48,6 +48,64 @@ Mainline-ядро **Linux `7.2.0-rc5`** + **Arch Linux ARM (`aarch64`)** + **Pho
    - Включены `dr_mode = "otg"`, `usb-role-switch`, `role-switch-default-mode = "peripheral"`, собраны `exfat.ko` и `ntfs3.ko`.
 5. **Жест «Назад» с учётом ориентации (`gestures/cerro-back-gesture.c`):**
    - Читает тачскрин Goodix напрямую, определяет портретную/альбомную ориентацию через `DisplayConfig`, сначала закрывает клавиатуру Stevia, если она открыта, иначе отправляет «Назад» (`Alt+Left` / `XF86Back`).
+
+## Все исправления и зачем нужно каждое из них
+
+Все проблемы диагностированы напрямую на самом устройстве (логи `dmesg`, диагностика QMI/IPA/ADSP, ALSA UCM2 и живые тесты на железе):
+
+| # | Исправление | Симптом без него |
+|---|---|---|
+| 1 | `panel-raydium-rm692h0.c`: убрать `NO_EOT_PACKET`, сохранить `MIPI_DSI_MODE_LPM`, `0x51` = `3515` | Нативный OLED 120 Гц остаётся полностью чёрным (`power_mode=0xff ret=-61`) |
+| 2 | `ipa_data-v5.5.c`: `AP_MODEM_RX` `23 → 24`, `MODEM_AP_RX` `21 → 22` + `99-cerro-ipa-pm.rules` | 4G LTE получает IPv4 и шлёт TX-пакеты, но `RX = 0` (100% потерь) и `systemctl reboot` зависает |
+| 3 | `cerro-modem-init.sh`: авто `uim-sim-power-off/on` при падении SIM в режим `icc` | После жёстких ребутов SIM иногда застревает в 2G `icc` (`sim-missing` в ModemManager) |
+| 4 | `SM8650-CERRO-tplg-sd1-mic.bin`: `TERTIARY_MI2S_TX` (21) → `TX_CODEC_DMA_TX_3` (120) | Микрофон записывает полную тишину (`rms = 0`) |
+| 5 | UCM2 `HiFi.conf`: `SWR_MIC4 → SWR_MIC0`, `ADC_LP → ADC_NORMAL`, точные имена контролов + усиление | На SM8650 LPASS v9.2 на `SWR_MIC4` только стартовый щелчок и нули; `alsaucm` падает на неверных именах |
+| 6 | `sm8650-nubia-cerro.dts`: `dr_mode = "otg"`, `usb-role-switch`, `exfat.ko` + `ntfs3.ko` | USB-C флешки (в т.ч. 120 ГБ exFAT/NTFS) не получают питание и не определяются |
+| 7 | `mkfs.ext4 -O ^orphan_file` + заливка по ADB + онлайн `resize2fs` | `e2fsck 1.46.6` в AERA Recovery отвергает `FEATURE_C12`; UEFI Mass Storage перезагружается по watchdog через ~90с |
+| 8 | `pacman.conf`: `DisableSandbox`, `IgnorePkg = linux-aarch64` + полный `pacman -Syu` | `pacman` падает с ошибкой Landlock-песочницы; частичное обновление ломает `kgx`/`gnome-control-center` |
+| 9 | Замена `squeekboard` на `stevia 0.59` + `cerro-back-gesture.c` | Экранная клавиатура не открывается или микроскопическая; нет жеста «Назад» и закрытия клавиатуры |
+| 10 | Маскировка `systemd-backlight`, `cerro-brightness.service`, `hostnamectl chassis tablet` | После ребута яркость сбрасывается в `140`; `chassis handset` скрывает кнопку Docked/Undocked в Phosh |
+
+<details>
+<summary><b>Подробный технический разбор: все найденные проблемы, причины и точные решения (нажмите, чтобы раскрыть)</b></summary>
+
+### 1. Нативный OLED 120 Гц Raydium RM692H0 — исправление чёрного экрана (`panel-raydium-rm692h0.c`)
+- **Проблема:** С исходным драйвером из `LOA_Nubia_Z60U` DRM-контроллер запускался, но экран оставался полностью чёрным (`power_mode=0xff ret=-61`).
+- **Причина:** Сверка со стоковым vendor DTSI показала три несоответствия:
+  1. Панель требует пакеты EOT (`qcom,mdss-dsi-tx-eot-append`), а в драйвере стоял флаг `MIPI_DSI_MODE_NO_EOT_PACKET`.
+  2. В vendor DTSI указано `qcom,bl-dcs-cmd-state = "dsi_lp_mode"` и `qcom,bl-dsc-cmd-state = "dsi_lp_mode"`, но флаг `MIPI_DSI_MODE_LPM` сбрасывался до отправки команд включения и яркости.
+  3. Начальная яркость в регистре `0x51` была слишком низкой.
+- **Решение:** Убрали `MIPI_DSI_MODE_NO_EOT_PACKET`, сохранили `MIPI_DSI_MODE_LPM` в `rm692h0_enable()` и `rm692h0_bl_update_status()`, задали начальную яркость `0x51` = `0x0d, 0xbb` (`3515`). Итог: нативные **`1116×2480 @ 120 Гц` (`power_mode=0x9c ret=0`), ноль артефактов, полноценное аппаратное ускорение Adreno 750 (`FD750`) OpenGL ES 3.2 + Turnip Vulkan**.
+
+### 2. Мобильный интернет 4G LTE (`RX = 0`) и зависание при `systemctl reboot` (`ipa_data-v5.5.c`)
+- **Проблема:** Модем регистрировался в 4G LTE (YOTA `250 11`, сигнал 68%, CS+PS attached), интерфейс `qmapmux0.0` получал IPv4, шлюз и DNS, пакеты уходили (`TX > 0`), но **не приходило ни одного ответного пакета (`RX = 0`)**. Кроме того, мягкая перезагрузка `systemctl reboot` зависала на остановке модема.
+- **Причина:** В mainline Linux `drivers/net/ipa/data/ipa_data-v5.5.c` номера endpoint'ов были ошибочно скопированы из старого IPA v5.0 (`AP_MODEM_RX = EP 23`, `MODEM_AP_RX = EP 21`). На SM8650 (IPA v5.5) приёмный канал `APPS_WAN_CONS` — это **EP 24** (EP 23 — это `APPS_WAN_COAL_CONS`), а `Q6_WAN_CONS` — **EP 22**. Linux слушал чужой канал и зависал на команде GSI STOP при перезагрузке.
+- **Решение:** Исправили `IPA_ENDPOINT_AP_MODEM_RX` `23 → 24` и `IPA_ENDPOINT_MODEM_AP_RX` `21 → 22` в `ipa_data-v5.5.c`, пересобрали `ipa.ko` и добавили udev-правило `/etc/udev/rules.d/99-cerro-ipa-pm.rules` (`power/control=on` для `3f40000.ipa`). Итог: **0% потерь пакетов (пинг 77 мс до 8.8.8.8), HTTPS/HTTP2, автосинхронизация времени по NTP через 4G и чистый `systemctl reboot`**.
+- **Авто-восстановление SIM (`cerro-modem-init.sh`):** После жёсткой перезагрузки SIM в слоте 1 иногда падала в старый 2G-режим `icc` (`Num apps: 0`). Добавили автоматический перезапуск питания слота (`uim-sim-power-off=1` → `uim-sim-power-on=1`) до старта `ModemManager` — теперь `uicc` (USIM) поднимается стабильно.
+
+### 3. Стереодинамики, разговорный динамик и микрофон AMIC1 (`SM8650-CERRO-tplg-sd1-mic.bin` + UCM2)
+- **Динамики:** Установили прошивку усилителей AW88261 (`aw882xx_acf.bin`), топологию SD1 и симлинк UCM2 (`Nubia-Z60Ultra-cerro.conf → SM8650-CERRO.conf`), получив стереодинамики (`Music`) и разговорный динамик на левом канале (`Earpiece`).
+- **Микрофон — причина №1 (топология):** Базовая топология SD1 направляла `MultiMedia2 Capture` на `TERTIARY_MI2S_TX` (DAI 21), где на Z60U тишина. Мы пропатчили бинарную топологию AudioReach (`AR_TKN_DAI_INDEX 21 → 120`, `MODULE_ID_I2S_SOURCE 0x0700100B → MODULE_ID_CODEC_DMA_SOURCE 0x07001024`, `HW_IF_TYPE 6 → 1`, `HW_IF_IDX 2 → 4`, имена → `TX_CODEC_DMA_TX_3`), получив точное совпадение SHA256 `67a093d0...`.
+- **Микрофон — причина №2 (UCM2 и LPASS v9.2):** После загрузки новой топологии запись выдавала только стартовый щелчок АЦП и дальше нули (`rms = 0.4`). Анализ `sound/soc/codecs/lpass-tx-macro.c` (`tx_audio_map_v9_2`) и перебор входов `TX SMIC MUX0` показали, что на SM8650 `LPASS v9.2` выход `ADC1_OUTPUT` (`TX SWR_INPUT0`) заведён на **`SWR_MIC0`** (а не `SWR_MIC4`, как на старых чипах). Исправили имена контролов (`ADC1_MIXER Switch`, `ADC1 Switch/Volume`, `TX_DEC0 Volume`), заменили `SWR_MIC4 → SWR_MIC0` и `ADC_LP → ADC_NORMAL`, подняли усиление (`ADC1 Volume 20`, `TX_DEC0 Volume 108`) — микрофон в PipeWire выдаёт чистый громкий сигнал (`rms ≈ 2024, peak ≈ 11676`).
+
+### 4. USB-C OTG Dual-Role + exFAT/NTFS3 + зарядка
+- **Проблема:** Узел `&usb_1` в `sm8650-nubia-cerro.dts` был жёстко зафиксирован в `dr_mode = "peripheral"`, из-за чего Type-C флешки не получали питание и не определялись.
+- **Решение:** Перевели `&usb_1` в `dr_mode = "otg"`, `usb-role-switch`, `role-switch-default-mode = "peripheral"`, подключили `&usb_1_dwc3_hs` и `&usb_dp_qmpphy_out` к `pmic_glink` и собрали модули `exfat.ko` + `ntfs3.ko`. Проверено вживую с **Type-C флешкой на 120 ГБ** при сохранении обычной зарядки.
+
+### 5. Доводка Arch Linux ARM, Phosh 0.59, жестов и UX
+- **Прошивка rootfs и ext4 `orphan_file`:** Встроенный в AERA Recovery `e2fsck 1.46.6` не поддерживает новый флаг ext4 `FEATURE_C12` (`orphan_file`). Собрали 6 ГБ образ `archroot.img` с `mkfs.ext4 -O ^orphan_file`, прошили через ADB (~230 МБ/с) и расширили на все 51 ГБ через `resize2fs` уже внутри Arch.
+- **`pacman` и обновление системы:** Включили `DisableSandbox` и `IgnorePkg = linux-aarch64` в `/etc/pacman.conf`, синхронизировали часы, инициализировали ключи `archlinuxarm` и выполнили полный `pacman -Syu` (устранив конфликт символов `glib2`/`gtk4`).
+- **Экранная клавиатура:** Заменили устаревший `squeekboard` на нативную **`stevia 0.59`** (`screen-keyboard-enabled=true`, `ignore-hw-keyboards=true`).
+- **Wi-Fi 7 и маршрутизация USB:** Извлекли `board.bin` для WCN7850 и убрали `Gateway=` из `10-usb0.network`, чтобы USB-сеть не перехватывала интернет у Wi-Fi и 4G LTE.
+- **Яркость и режим Docked/Undocked:** Замаскировали `systemd-backlight@backlight:ae94000.dsi.0.service` (который сбрасывал яркость в `140`), добавили `cerro-brightness.service` (`2400`) и выставили `hostnamectl chassis tablet`, чтобы в шторке быстрых настроек Phosh оставалась кнопка переключения **Docked / Undocked**.
+- **Жест «Назад» (`cerro-back-gesture.c`):** Работает от пользователя `alarm` (группа `input`), читает `/dev/input/event2`, опрашивает `org.gnome.Mutter.DisplayConfig` для адаптации краёв экрана под портретную и альбомную ориентацию, сначала закрывает клавиатуру Stevia (`sm.puri.OSK0.SetVisible false`), а затем отправляет «Назад» (`Alt+Left` / `XF86Back`).
+
+### 6. Наработки по звуку в сотовых звонках (план на `v1.1`)
+- Read-only извлекли родной `MTP_acdb_cal.acdb` из Android `super/vendor_a`, добавили мост `/dev/cerro_apm` в `snd-q6apm.ko` и `voice_bypass` в `q6apm-lpass-dais.ko`.
+- Удалось успешно провести `OPEN → CONNECT → SET_CFG (VCPM VSID + TX_DEV_PP_CHANNEL_INFO + 19 параметров ACDB) → PREPARE → START → STOP → CLOSE` с кодом `AR_EOK (0)` на всех голосовых субграфах SM8650 `VOICE_CALL_RX/TX` с локом `AW88261` на голосовой I2S.
+- Чтение `VCPM_PARAM_ID_ACTIVE_CAL_KEYS` через `APM_CMD_GET_CFG` во время живого звонка вернуло `AR_ENOTREADY (0x13)` — это доказало, что ADSP `VCPM` требует DMA-маппинг таблицы `VCCD` (`VCPM_PARAM_ID_CAL_TABLE`). Вынесли это в релиз `v1.1`, чтобы в `v1.0` звук PipeWire, микрофон и VoIP-звонки оставались 100% стабильными.
+
+</details>
 
 ---
 
