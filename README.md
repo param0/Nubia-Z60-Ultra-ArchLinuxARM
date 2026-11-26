@@ -113,10 +113,30 @@ All of these were diagnosed directly on the device (kernel `dmesg`, QMI/IPA/ADSP
 
 ### Prerequisites
 - Unlocked bootloader on **Nubia Z60 Ultra (`NX721J`)**
-- **AERA Recovery** flashed to `recovery_a`
+- **[AERA Recovery](https://github.com/param0/aera-cerro-build)** flashed to `recovery_a`
 - **[Nubia-Z60-Ultra-UEFI](https://github.com/param0/Nubia-Z60-Ultra-UEFI)** (`boot-uefi-cerro.img`)
-- Files from **[Releases](https://github.com/param0/Nubia-Z60-Ultra-ArchLinuxARM/releases)**: `Image`, `sm8650-nubia-cerro.dtb`, `modules-7.2.0-rc5-cerro-arch.tar.gz`, `cerro-arch-extras.tar.gz`
-- Official [ArchLinuxARM-aarch64-latest.tar.gz](http://os.archlinuxarm.org/os/ArchLinuxARM-aarch64-latest.tar.gz)
+- Files from **[Releases](https://github.com/param0/Nubia-Z60-Ultra-ArchLinuxARM/releases)**:
+  - **Recommended (Pre-configured full system, ~1.53 GiB):** `cerro-archlinux-phosh-v1.0.0.tar.zst`, `Image`, `sm8650-nubia-cerro.dtb`, `install-cerro-arch.sh`
+  - **Manual / from scratch:** `Image`, `sm8650-nubia-cerro.dtb`, `modules-7.2.0-rc5-cerro-arch.tar.gz`, `cerro-arch-extras.tar.gz`, plus official [ArchLinuxARM-aarch64-latest.tar.gz](http://os.archlinuxarm.org/os/ArchLinuxARM-aarch64-latest.tar.gz)
+
+---
+
+### Quick Install (Recommended — Pre-Configured Full Rootfs via AERA Recovery)
+
+After completing **Step 1 (Partitioning `esp` + `archroot`)** below, download `cerro-archlinux-phosh-v1.0.0.tar.zst`, `Image`, `sm8650-nubia-cerro.dtb`, and `install-cerro-arch.sh` from **[Releases](https://github.com/param0/Nubia-Z60-Ultra-ArchLinuxARM/releases)** into one folder on your Linux PC, boot the phone into **AERA Recovery**, connect USB-C, and run:
+
+```bash
+chmod +x install-cerro-arch.sh
+./install-cerro-arch.sh cerro-archlinux-phosh-v1.0.0.tar.zst
+```
+
+This single script builds `archroot.img`, mounts `esp`, backs up Android `boot_a` & AERA `recovery_a`, installs `systemd-boot` + `Image` + `sm8650-nubia-cerro.dtb`, and flashes the full pre-configured **Arch Linux ARM + Phosh 0.59 + Stevia + 120 Hz + 4G LTE + Audio/Mic + OTG + Gestures** system over ADB (~230 MB/s).
+
+Then flash `boot-uefi-cerro.img` to `boot_a`, reboot into **Arch Linux**, and expand the root partition online:
+```bash
+sudo resize2fs /dev/disk/by-partlabel/archroot
+```
+- **Default login:** user `alarm`, password `0000` (`root` password: `root`). Change both passwords after first login!
 
 ---
 

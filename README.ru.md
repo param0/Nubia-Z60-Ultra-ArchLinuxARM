@@ -113,10 +113,30 @@ Mainline-ядро **Linux `7.2.0-rc5`** + **Arch Linux ARM (`aarch64`)** + **Pho
 
 ### Что понадобится
 - Разблокированный загрузчик на **Nubia Z60 Ultra (`NX721J`)**
-- Установленный **AERA Recovery** в `recovery_a`
+- Установленный **[AERA Recovery](https://github.com/param0/aera-cerro-build)** в `recovery_a`
 - **[Nubia-Z60-Ultra-UEFI](https://github.com/param0/Nubia-Z60-Ultra-UEFI/releases)** (`boot-uefi-cerro.img`)
-- Файлы из **[Релизов](https://github.com/param0/Nubia-Z60-Ultra-ArchLinuxARM/releases)**: `Image`, `sm8650-nubia-cerro.dtb`, `modules-7.2.0-rc5-cerro-arch.tar.gz`, `cerro-arch-extras.tar.gz`
-- Официальный архив [ArchLinuxARM-aarch64-latest.tar.gz](http://os.archlinuxarm.org/os/ArchLinuxARM-aarch64-latest.tar.gz)
+- Файлы из **[Релизов](https://github.com/param0/Nubia-Z60-Ultra-ArchLinuxARM/releases)**:
+  - **Рекомендуемый вариант (полностью готовая система, ~1.53 ГБ):** `cerro-archlinux-phosh-v1.0.0.tar.zst`, `Image`, `sm8650-nubia-cerro.dtb`, `install-cerro-arch.sh`
+  - **Ручная установка с нуля:** `Image`, `sm8650-nubia-cerro.dtb`, `modules-7.2.0-rc5-cerro-arch.tar.gz`, `cerro-arch-extras.tar.gz` и официальный [ArchLinuxARM-aarch64-latest.tar.gz](http://os.archlinuxarm.org/os/ArchLinuxARM-aarch64-latest.tar.gz)
+
+---
+
+### Быстрая установка (рекомендуется — готовый полный архив через AERA Recovery)
+
+После выполнения **Шага 1 (Разделение разделов `esp` + `archroot`)** ниже, скачайте из **[Релизов](https://github.com/param0/Nubia-Z60-Ultra-ArchLinuxARM/releases)** в одну папку на ПК файлы `cerro-archlinux-phosh-v1.0.0.tar.zst`, `Image`, `sm8650-nubia-cerro.dtb` и `install-cerro-arch.sh`, загрузите телефон в **AERA Recovery**, подключите по USB-C и выполните:
+
+```bash
+chmod +x install-cerro-arch.sh
+./install-cerro-arch.sh cerro-archlinux-phosh-v1.0.0.tar.zst
+```
+
+Скрипт сам соберёт `archroot.img`, смонтирует `esp`, сохранит бэкапы Android `boot_a` и AERA `recovery_a`, установит `systemd-boot` + `Image` + `sm8650-nubia-cerro.dtb` и прошьёт по ADB (~230 МБ/с) уже полностью настроенный **Arch Linux ARM + Phosh 0.59 + Stevia + 120 Гц + 4G LTE + звук/микрофон + OTG + жесты**.
+
+Затем прошейте `boot-uefi-cerro.img` в `boot_a`, загрузитесь в **Arch Linux** и расширьте корневой раздел «на лету»:
+```bash
+sudo resize2fs /dev/disk/by-partlabel/archroot
+```
+- **Данные для входа по умолчанию:** пользователь `alarm`, пароль `0000` (пароль `root`: `root`). Обязательно смените пароли после первого входа!
 
 ---
 
