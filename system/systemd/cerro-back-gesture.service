@@ -1,0 +1,17 @@
+[Unit]
+Description=Cerro Touchscreen Edge Back Gesture Daemon
+After=phosh.service
+
+[Service]
+Type=simple
+User=alarm
+SupplementaryGroups=input
+Environment=XDG_RUNTIME_DIR=/run/user/1000
+Environment=WAYLAND_DISPLAY=wayland-0
+Environment=DBUS_SESSION_BUS_ADDRESS=unix:path=/run/user/1000/bus
+ExecStart=/usr/local/bin/cerro-back-gesture
+Restart=always
+RestartSec=2
+
+[Install]
+WantedBy=graphical.target

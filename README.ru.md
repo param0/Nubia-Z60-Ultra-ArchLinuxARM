@@ -1,0 +1,202 @@
+# Nubia Z60 Ultra (`cerro` / `NX721J`) — Arch Linux ARM (`aarch64`) + Phosh 120 Гц
+
+**[English](README.md) | [Русский](README.ru.md)**
+
+> **Требуется кастомный UEFI:** система запускается через наш EDK2 UEFI с поддержкой 10 ГБ ОЗУ и меню тройной загрузки:
+> 👉 **[param0/Nubia-Z60-Ultra-UEFI](https://github.com/param0/Nubia-Z60-Ultra-UEFI/blob/main/README.ru.md)**
+
+Mainline-ядро **Linux `7.2.0-rc5`** + **Arch Linux ARM (`aarch64`)** + **Phosh 0.59** для **Nubia Z60 Ultra (`cerro` / `NX721J`, Qualcomm SM8650 / Snapdragon 8 Gen 3)** с тройной загрузкой рядом со стоковым Android и **AERA Recovery**.
+
+Готовые артефакты (ядро `Image`, дерево устройств `sm8650-nubia-cerro.dtb`, модули ядра `modules-7.2.0-rc5-cerro-arch.tar.gz`, аудио-топология, UCM2, демон жестов и systemd-сервисы) выложены в **[Релизах (Releases)](https://github.com/param0/Nubia-Z60-Ultra-ArchLinuxARM/releases)**.
+
+---
+
+## Что работает и что не работает
+
+| Подсистема | Статус | Примечания |
+|---|---|---|
+| **Экран (Raydium RM692H0 OLED)** | Работает | Нативные **1116×2480 @ 120 Гц**, DSC, без артефактов, регулировка яркости (`ae94000.dsi.0`) |
+| **GPU (Adreno 750)** | Работает | Аппаратное ускорение Freedreno OpenGL ES 3.2 (`FD750`) + Turnip Vulkan, GMU v4.2.20 |
+| **ОЗУ (RAM)** | Работает | Полные **10 ГБ (`9.8 GiB` доступно)** через [Nubia-Z60-Ultra-UEFI](https://github.com/param0/Nubia-Z60-Ultra-UEFI/blob/main/README.ru.md) |
+| **Тачскрин (Goodix Berlin-D)** | Работает | Мультитач + жест «Назад» от краёв экрана с учётом ориентации и закрытием клавиатуры (`cerro-back-gesture`) |
+| **Wi-Fi 7 (`wlp1s0`, WCN7850)** | Работает | Полноценный PCIe Wi-Fi (`ath12k`) |
+| **Bluetooth 5.4 (`hci0`)** | Работает | Прошивка `BTFW.HAMILTON.2.0.1` |
+| **4G LTE мобильный интернет и SMS** | Работает | Автоподключение через `ModemManager` (`qmapmux0.0`), исправлены endpoint'ы IPA v5.5 (`EP 24 / EP 22`), авто-восстановление SIM `icc→uicc` |
+| **Звук: стереодинамики и разговорный динамик** | Работает | 2× AW88261 (`SM8650-CERRO-tplg-sd1-mic.bin`), профили PipeWire `HiFi (Mic, Speaker)` и `HiFi (Earpiece, Mic)` |
+| **Звук: микрофон** | Работает | `AMIC1` через `TX_CODEC_DMA_TX_3` (DAI 120) + `SWR_MIC0` (`LPASS v9.2`), работает в приложениях и мессенджерах (Telegram/Discord/SIP) |
+| **Батарея и зарядка** | Работает | `qcom_battmgr` — процент заряда и статус зарядки в верхней панели Phosh |
+| **USB-C OTG и зарядка** | Работает | Dual-role OTG (`dr_mode = "otg"`, `usb-role-switch`) + модули `exfat.ko` и `ntfs3.ko` (проверено с Type-C флешкой 120 ГБ) |
+| **Phosh 0.59 + клавиатура Stevia** | Работает | Кнопка **Docked / Undocked** в быстрых настройках (`Chassis: tablet`), плавный интерфейс 120 Гц |
+| **Включение экрана при холодном старте** | Особенность | После запуска нужно один раз выключить и включить экран кнопкой питания для завершения инициализации RM692H0 (`0xff → 0x9c`) |
+| **Звук в обычных сотовых звонках** | Пока нет | В mainline SM8650 нет таблицы калибровки `VCPM/VCCD` для моста ADSP↔модем и VoLTE/IMS; звонки через мессенджеры/SIP работают полностью |
+| **Автоповорот экрана (акселерометр)** | Пока нет | ST LSM6DSO висит на ADSP SEE/FastRPC (в mainline пока нет моста FastRPC→IIO); ручной поворот работает в шторке |
+| **Камеры** | Пока нет | CAMSS/CCI включены в DTS, драйверы сенсоров (IMX800/OV64B/OV50E) пока не портированы |
+
+---
+
+## Ключевые исправления в этом релизе
+
+1. **Нативный OLED 120 Гц RM692H0 (`kernel/drivers/panel-raydium-rm692h0.c`):**
+   - Исправлен чёрный экран: убран флаг `MIPI_DSI_MODE_NO_EOT_PACKET`, сохранён `MIPI_DSI_MODE_LPM` для команд DCS/яркости, начальная яркость `0x51` выставлена на `3515`.
+2. **Приём трафика 4G LTE (`drivers/net/ipa/data/ipa_data-v5.5.c`):**
+   - Исправлена ошибка mainline-ядра (скопированные из IPA v5.0 номера endpoint'ов): `IPA_ENDPOINT_AP_MODEM_RX` `23 → 24`, `IPA_ENDPOINT_MODEM_AP_RX` `21 → 22`. Это починило как `RX = 0` в 4G LTE, так и зависание при `systemctl reboot`.
+   - Добавлено udev-правило `/etc/udev/rules.d/99-cerro-ipa-pm.rules` (`power/control=on` для `3f40000.ipa`).
+3. **Микрофон и разговорный динамик (`audio/SM8650-CERRO-tplg-sd1-mic.bin` + `audio/ucm2/`):**
+   - Топология `MultiMedia2 Capture` перемаршрутизирована с `TERTIARY_MI2S_TX` на `TX_CODEC_DMA_TX_3` (DAI 120, `HW_IF_TYPE=1`, `IDX=4`, SHA256 `67a093d0...`).
+   - Исправлены имена микшеров и маршрутизация UCM2 под SM8650 LPASS v9.2 (`SWR_MIC4 → SWR_MIC0`, `ADC_LP → ADC_NORMAL`, `ADC1 Volume 20`, `TX_DEC0 Volume 108`).
+4. **USB-C OTG Dual-Role (`kernel/dts/sm8650-nubia-cerro.dts`):**
+   - Включены `dr_mode = "otg"`, `usb-role-switch`, `role-switch-default-mode = "peripheral"`, собраны `exfat.ko` и `ntfs3.ko`.
+5. **Жест «Назад» с учётом ориентации (`gestures/cerro-back-gesture.c`):**
+   - Читает тачскрин Goodix напрямую, определяет портретную/альбомную ориентацию через `DisplayConfig`, сначала закрывает клавиатуру Stevia, если она открыта, иначе отправляет «Назад» (`Alt+Left` / `XF86Back`).
+
+---
+
+## Подробная инструкция по установке (на базе AERA Recovery)
+
+### Что понадобится
+- Разблокированный загрузчик на **Nubia Z60 Ultra (`NX721J`)**
+- Установленный **AERA Recovery** в `recovery_a`
+- **[Nubia-Z60-Ultra-UEFI](https://github.com/param0/Nubia-Z60-Ultra-UEFI/releases)** (`boot-uefi-cerro.img`)
+- Файлы из **[Релизов](https://github.com/param0/Nubia-Z60-Ultra-ArchLinuxARM/releases)**: `Image`, `sm8650-nubia-cerro.dtb`, `modules-7.2.0-rc5-cerro-arch.tar.gz`, `cerro-arch-extras.tar.gz`
+- Официальный архив [ArchLinuxARM-aarch64-latest.tar.gz](http://os.archlinuxarm.org/os/ArchLinuxARM-aarch64-latest.tar.gz)
+
+---
+
+### Шаг 1: Разделение разделов (`esp` + `archroot`) через AERA Recovery
+
+> **Внимание:** уменьшение `userdata` потребует её переформатирования — **обязательно сохраните все личные данные Android!**
+
+1. Загрузите телефон в **AERA Recovery** и подключите по USB-C к ПК.
+2. Посмотрите текущую таблицу разделов `/dev/block/sda` через ADB:
+   ```bash
+   adb shell "sgdisk --print /dev/block/sda"
+   ```
+3. Уменьшите раздел `userdata` (`sda12`), освободив в конце `sda` около 52 ГБ (512 МБ под `esp` + ~51 ГБ под `archroot`), и создайте два новых GPT-раздела:
+   - **`esp`** (`sda13`, 512 МБ, тип `EF00` EFI System Partition, имя `esp`)
+   - **`archroot`** (`sda14`, 50+ ГБ, тип `8300` Linux filesystem, имя `archroot`)
+   ```bash
+   # Форматирование ESP в FAT32 и archroot в ext4
+   adb shell "mkfs.vfat -F 32 -n ESP /dev/block/by-name/esp"
+   adb shell "mke2fs -t ext4 -L archroot /dev/block/by-name/archroot"
+   ```
+
+---
+
+### Шаг 2: Монтирование ESP и настройка тройной загрузки (`systemd-boot` + Android + AERA Recovery)
+
+В **AERA Recovery** по ADB:
+```bash
+adb shell "mkdir -p /tmp/esp && mount /dev/block/by-name/esp /tmp/esp"
+adb shell "mkdir -p /tmp/esp/EFI/linux /tmp/esp/EFI/android /tmp/esp/EFI/recovery /tmp/esp/loader/entries"
+
+# Копируем стоковый Android boot_a и AERA recovery_a на ESP для тройной загрузки
+adb shell "dd if=/dev/block/by-name/boot_a of=/tmp/esp/EFI/android/boot.img bs=4M"
+adb shell "dd if=/dev/block/by-name/recovery_a of=/tmp/esp/EFI/recovery/recovery.img bs=4M"
+
+# Копируем ядро Linux, DTB и конфиги systemd-boot
+adb push Image /tmp/esp/EFI/linux/Image
+adb push sm8650-nubia-cerro.dtb /tmp/esp/EFI/linux/sm8650-nubia-cerro.dtb
+adb push system/systemd-boot/arch.conf /tmp/esp/loader/entries/arch.conf
+adb push system/systemd-boot/loader.conf /tmp/esp/loader/loader.conf
+```
+*(Бинарник загрузчика `systemd-bootaa64.efi` скопируем в `/tmp/esp/EFI/linux/bootaa64.efi` на Шаге 3.)*
+
+---
+
+### Шаг 3: Сборка образа Arch Linux ARM и прошивка через AERA Recovery ADB
+
+Чтобы не упираться в watchdog режима UEFI Mass Storage, собираем образ `archroot.img` на ПК и заливаем через ADB в AERA Recovery на скорости ~230 МБ/с:
+
+```bash
+# На ПК с Linux:
+truncate -s 6G archroot.img
+mkfs.ext4 -O ^orphan_file -L archroot archroot.img
+mkdir -p /tmp/cerro-root
+sudo mount -o loop archroot.img /tmp/cerro-root
+
+# Распаковываем базовый Arch Linux ARM + наши модули ядра и конфиги
+sudo bsdtar -xpf ArchLinuxARM-aarch64-latest.tar.gz -C /tmp/cerro-root
+sudo tar -xzf modules-7.2.0-rc5-cerro-arch.tar.gz -C /tmp/cerro-root
+sudo tar -xzf cerro-arch-extras.tar.gz -C /tmp/cerro-root/root/
+
+# Достаём systemd-bootaa64.efi для ESP
+cp /tmp/cerro-root/usr/lib/systemd/boot/efi/systemd-bootaa64.efi ./bootaa64.efi
+
+# Отключаем песочницу pacman (нужно на mainline) и запрещаем перезапись нашего ядра
+sudo sed -i 's/^#DisableSandbox/DisableSandbox/; s/^#IgnorePkg.*/IgnorePkg = linux-aarch64/' /tmp/cerro-root/etc/pacman.conf
+
+# Прописываем монтирование ESP и modem_a в fstab
+echo "PARTLABEL=esp /boot/efi vfat defaults,umask=0077 0 2" | sudo tee -a /tmp/cerro-root/etc/fstab
+echo "PARTLABEL=modem_a /mnt/modem_a vfat ro,nofail 0 0" | sudo tee -a /tmp/cerro-root/etc/fstab
+
+sudo umount /tmp/cerro-root
+
+# Заливаем bootaa64.efi на ESP и прошиваем archroot.img через AERA Recovery ADB
+adb push bootaa64.efi /tmp/esp/EFI/linux/bootaa64.efi
+adb shell "umount /tmp/esp"
+adb push archroot.img /tmp/archroot.img
+adb shell "dd if=/tmp/archroot.img of=/dev/block/by-name/archroot bs=4M && sync && rm /tmp/archroot.img"
+```
+
+Теперь прошейте **`boot-uefi-cerro.img`** из **[Nubia-Z60-Ultra-UEFI](https://github.com/param0/Nubia-Z60-Ultra-UEFI/releases)** в `boot_a` и перезагрузите телефон!
+
+---
+
+### Шаг 4: Первичная настройка внутри Arch Linux ARM
+
+1. Выберите **Arch Linux** в меню UEFI. *(Если экран чёрный при первом старте — один раз нажмите кнопку питания выкл/вкл.)*
+2. Расширьте корневой раздел на все ~51 ГБ «на лету»:
+   ```bash
+   sudo resize2fs /dev/disk/by-partlabel/archroot
+   ```
+3. Инициализируйте ключи `pacman` и поставьте Phosh + Stevia + пакеты модема и звука:
+   ```bash
+   sudo pacman-key --init && sudo pacman-key --populate archlinuxarm
+   sudo pacman -Syu
+   sudo pacman -S phosh phoc stevia gnome-console gnome-control-center \
+     networkmanager modemmanager libqmi pipewire pipewire-alsa pipewire-pulse \
+     wireplumber alsa-ucm-conf alsa-utils wtype
+   ```
+4. Скопируйте прошивки Qualcomm (`adsp*`, `cdsp*`, `modem*`, `ipa_fws*`, `battmgr.jsn`, `aw882xx_acf.bin`, `board.bin` для WCN7850) из разделов `modem_a` / `dsp_a` / `vendor_a` вашего телефона в `/lib/firmware/qcom/sm8650/` и `/lib/firmware/ath12k/WCN7850/hw2.0/`.
+5. Установите нашу аудио-топологию, UCM2, демон жеста «Назад» и systemd-юниты из `/root/` (`cerro-arch-extras.tar.gz`):
+   ```bash
+   sudo cp /root/audio/SM8650-CERRO-tplg-sd1-mic.bin /lib/firmware/qcom/sm8650/SM8650-CERRO-tplg.bin
+   sudo mkdir -p /usr/share/alsa/ucm2/Qualcomm/sm8650/CERRO /usr/share/alsa/ucm2/conf.d/SM8650-CERRO
+   sudo cp /root/audio/ucm2/*.conf /usr/share/alsa/ucm2/Qualcomm/sm8650/CERRO/
+   sudo cp /root/audio/ucm2/*.conf /usr/share/alsa/ucm2/conf.d/SM8650-CERRO/
+   sudo ln -sf SM8650-CERRO.conf /usr/share/alsa/ucm2/conf.d/sm8650/Nubia-Z60Ultra-cerro.conf
+   sudo cp /root/audio/cerro-audio-route.sh /usr/local/bin/cerro-audio-route
+
+   gcc -O2 /root/gestures/cerro-back-gesture.c -o /usr/local/bin/cerro-back-gesture
+   sudo cp /root/system/systemd/*.sh /usr/local/sbin/
+   sudo cp /root/system/systemd/*.service /etc/systemd/system/
+   sudo cp /root/system/udev/99-cerro-ipa-pm.rules /etc/udev/rules.d/
+   sudo cp /root/system/phoc/phoc.ini /etc/phosh/phoc.ini
+
+   sudo hostnamectl chassis tablet
+   sudo systemctl mask systemd-backlight@backlight:ae94000.dsi.0.service
+   sudo systemctl enable NetworkManager ModemManager phosh \
+     cerro-modem-init cerro-brightness cerro-back-gesture
+   ```
+
+---
+
+## Как собрать ядро самостоятельно из исходников
+
+```bash
+git clone --depth 1 --branch v7.2-rc5 https://git.kernel.org/pub/scm/linux/kernel/git/torvalds/linux.git linux-7.2
+cd linux-7.2
+git apply /path/to/Nubia-Z60-Ultra-ArchLinuxARM/kernel/cerro-linux-7.2.patch
+cp /path/to/Nubia-Z60-Ultra-ArchLinuxARM/kernel/dts/*.dts arch/arm64/boot/dts/qcom/
+cp /path/to/Nubia-Z60-Ultra-ArchLinuxARM/kernel/drivers/panel-raydium-rm692h0.c drivers/gpu/drm/panel/
+cp /path/to/Nubia-Z60-Ultra-ArchLinuxARM/kernel/drivers/cerro-phy-seq.inc drivers/pci/controller/dwc/
+cp /path/to/Nubia-Z60-Ultra-ArchLinuxARM/kernel/config-7.2.0-rc5-cerro-arch .config
+
+make ARCH=arm64 LLVM=1 -j$(nproc) Image modules qcom/sm8650-nubia-cerro.dtb
+```
+
+## Благодарности
+- **[param0/Nubia-Z60-Ultra-UEFI](https://github.com/param0/Nubia-Z60-Ultra-UEFI/blob/main/README.ru.md)**
+- [ycrrongos/LOA_Nubia_Z60U](https://github.com/ycrrongos/LOA_Nubia_Z60U) — база портирования mainline Linux на Nubia Z60 Ultra
+- Сообщества Arch Linux ARM и Phosh / Mobian
+- AERA Recovery

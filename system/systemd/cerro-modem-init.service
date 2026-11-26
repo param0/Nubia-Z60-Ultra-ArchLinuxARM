@@ -1,0 +1,12 @@
+[Unit]
+Description=Cerro Modem Online + USIM Provisioning Activator
+After=pd-mapper.service rmtfs.service tqftpserv.service
+Before=ModemManager.service
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/usr/local/sbin/cerro-modem-init.sh
+
+[Install]
+WantedBy=multi-user.target

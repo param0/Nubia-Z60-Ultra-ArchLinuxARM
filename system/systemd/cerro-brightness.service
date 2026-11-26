@@ -1,0 +1,10 @@
+[Unit]
+Description=Cerro Default Brightness Restore
+After=phosh.service
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/sbin/cerro-display-init.sh
+
+[Install]
+WantedBy=graphical.target

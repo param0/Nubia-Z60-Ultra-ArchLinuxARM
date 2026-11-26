@@ -1,0 +1,1503 @@
+diff --git a/arch/arm64/boot/dts/qcom/Makefile b/arch/arm64/boot/dts/qcom/Makefile
+index 6f33c4e2f..7db3c9ad2 100644
+--- a/arch/arm64/boot/dts/qcom/Makefile
++++ b/arch/arm64/boot/dts/qcom/Makefile
+@@ -457,3 +457,5 @@ x1p42100-lenovo-thinkbook-16-el2-dtbs	:= x1p42100-lenovo-thinkbook-16.dtb x1-el2
+ dtb-$(CONFIG_ARCH_QCOM)	+= x1p42100-lenovo-thinkbook-16.dtb x1p42100-lenovo-thinkbook-16-el2.dtb
+ x1p64100-microsoft-denali-el2-dtbs	:= x1p64100-microsoft-denali.dtb x1-el2.dtbo
+ dtb-$(CONFIG_ARCH_QCOM)	+= x1p64100-microsoft-denali.dtb x1p64100-microsoft-denali-el2.dtb
++dtb-$(CONFIG_ARCH_QCOM) += sm8650-nubia-cerro.dtb
++dtb-$(CONFIG_ARCH_QCOM) += sm8650-nubia-cerro-simplefb.dtb
+diff --git a/drivers/gpu/drm/msm/dsi/dsi.h b/drivers/gpu/drm/msm/dsi/dsi.h
+index 93c028a12..6e58d65bc 100644
+--- a/drivers/gpu/drm/msm/dsi/dsi.h
++++ b/drivers/gpu/drm/msm/dsi/dsi.h
+@@ -76,6 +76,8 @@ int msm_dsi_host_power_on(struct mipi_dsi_host *host,
+ 			struct msm_dsi_phy_shared_timings *phy_shared_timings,
+ 			bool is_bonded_dsi, struct msm_dsi_phy *phy);
+ int msm_dsi_host_power_off(struct mipi_dsi_host *host);
++const struct drm_display_mode *
++msm_dsi_host_get_display_mode(struct mipi_dsi_host *host);
+ int msm_dsi_host_set_display_mode(struct mipi_dsi_host *host,
+ 				  const struct drm_display_mode *mode);
+ enum drm_mode_status msm_dsi_host_check_dsc(struct mipi_dsi_host *host,
+diff --git a/drivers/gpu/drm/msm/dsi/dsi_host.c b/drivers/gpu/drm/msm/dsi/dsi_host.c
+index 982abaaac..434d7ead6 100644
+--- a/drivers/gpu/drm/msm/dsi/dsi_host.c
++++ b/drivers/gpu/drm/msm/dsi/dsi_host.c
+@@ -928,6 +928,7 @@ static void dsi_update_dsc_timing(struct msm_dsi_host *msm_host, bool is_cmd_mod
+ 	struct drm_dsc_config *dsc = msm_host->dsc;
+ 	u32 reg, reg_ctrl, reg_ctrl2;
+ 	u32 slice_per_intf, total_bytes_per_intf;
++	u32 slice_per_pkt;
+ 	u32 pkt_per_line;
+ 	u32 eol_byte_num;
+ 	u32 bytes_per_pkt;
+@@ -938,7 +939,11 @@ static void dsi_update_dsc_timing(struct msm_dsi_host *msm_host, bool is_cmd_mod
+ 	slice_per_intf = dsc->slice_count;
+ 
+ 	total_bytes_per_intf = dsc->slice_chunk_size * slice_per_intf;
+-	bytes_per_pkt = dsc->slice_chunk_size; /* * slice_per_pkt; */
++	slice_per_pkt = 1;
++	if ((msm_host->mode_flags & MIPI_DSI_MODE_DSC_ALL_SLICES_IN_PKT) &&
++	    slice_per_intf > 1)
++		slice_per_pkt = 2;
++	bytes_per_pkt = dsc->slice_chunk_size * slice_per_pkt;
+ 
+ 	eol_byte_num = total_bytes_per_intf % 3;
+ 
+@@ -947,8 +952,12 @@ static void dsi_update_dsc_timing(struct msm_dsi_host *msm_host, bool is_cmd_mod
+ 	 *
+ 	 * Since the current driver only supports slice_per_pkt = 1,
+ 	 * pkt_per_line will be equal to slice per intf for now.
++	 *
++	 * cerro: with MIPI_DSI_MODE_DSC_ALL_SLICES_IN_PKT the panel wants
++	 * two slices in each packet, so the line is sent as fewer, larger
++	 * packets (see bringup 2026-10-31 rebuild of the lost patch).
+ 	 */
+-	pkt_per_line = slice_per_intf;
++	pkt_per_line = slice_per_intf / slice_per_pkt;
+ 
+ 	if (is_cmd_mode) /* packet data type */
+ 		reg = DSI_COMMAND_COMPRESSION_MODE_CTRL_STREAM0_DATATYPE(MIPI_DSI_DCS_LONG_WRITE);
+@@ -1104,12 +1113,12 @@ static void dsi_timing_setup(struct msm_dsi_host *msm_host, bool is_bonded_dsi)
+ 		else
+ 			/*
+ 			 * When DSC is enabled, WC = slice_chunk_size * slice_per_pkt + 1.
+-			 * Currently, the driver only supports default value of slice_per_pkt = 1
+ 			 *
+-			 * TODO: Expand mipi_dsi_device struct to hold slice_per_pkt info
+-			 *       and adjust DSC math to account for slice_per_pkt.
++			 * cerro: honor MIPI_DSI_MODE_DSC_ALL_SLICES_IN_PKT (spp = 2),
++			 * lost upstream TODO fixed during 2026-10-31 rebuild.
+ 			 */
+-			wc = msm_host->dsc->slice_chunk_size + 1;
++			wc = msm_host->dsc->slice_chunk_size *
++			     ((msm_host->mode_flags & MIPI_DSI_MODE_DSC_ALL_SLICES_IN_PKT) ? 2 : 1) + 1;
+ 
+ 		dsi_write(msm_host, REG_DSI_CMD_MDP_STREAM0_CTRL,
+ 			DSI_CMD_MDP_STREAM0_CTRL_WORD_COUNT(wc) |
+@@ -2573,6 +2582,12 @@ int msm_dsi_host_power_off(struct mipi_dsi_host *host)
+ 	return 0;
+ }
+ 
++const struct drm_display_mode *
++msm_dsi_host_get_display_mode(struct mipi_dsi_host *host)
++{
++	return to_msm_dsi_host(host)->mode;
++}
++
+ int msm_dsi_host_set_display_mode(struct mipi_dsi_host *host,
+ 				  const struct drm_display_mode *mode)
+ {
+diff --git a/drivers/gpu/drm/panel/Kconfig b/drivers/gpu/drm/panel/Kconfig
+index 3eac4d0f8..a78d74535 100644
+--- a/drivers/gpu/drm/panel/Kconfig
++++ b/drivers/gpu/drm/panel/Kconfig
+@@ -760,6 +760,18 @@ config DRM_PANEL_RAYDIUM_RM68200
+ 	  Say Y here if you want to enable support for Raydium RM68200
+ 	  720x1280 DSI video mode panel.
+ 
++config DRM_PANEL_RAYDIUM_RM692H0
++	tristate "Raydium RM692H0-based panels (e.g. ZTE BF068)"
++	depends on OF
++	depends on DRM_MIPI_DSI
++	depends on BACKLIGHT_CLASS_DEVICE
++	select DRM_DISPLAY_DSC_HELPER
++	select DRM_DISPLAY_HELPER
++	help
++	  Say Y here if you want to enable support for Raydium RM692H0-based
++	  panels, like the ZTE BF068 1116x2480 CMD-mode DSC panel on the
++	  Nubia Z60 Ultra (cerro).
++
+ config DRM_PANEL_RAYDIUM_RM692E5
+ 	tristate "Raydium RM692E5-based DSI panel"
+ 	depends on OF
+diff --git a/drivers/gpu/drm/panel/Makefile b/drivers/gpu/drm/panel/Makefile
+index c2c5cf817..d1dac501c 100644
+--- a/drivers/gpu/drm/panel/Makefile
++++ b/drivers/gpu/drm/panel/Makefile
+@@ -131,3 +131,4 @@ obj-$(CONFIG_DRM_PANEL_VISIONOX_VTDR6130) += panel-visionox-vtdr6130.o
+ obj-$(CONFIG_DRM_PANEL_VISIONOX_R66451) += panel-visionox-r66451.o
+ obj-$(CONFIG_DRM_PANEL_WIDECHIPS_WS2401) += panel-widechips-ws2401.o
+ obj-$(CONFIG_DRM_PANEL_XINPENG_XPP055C272) += panel-xinpeng-xpp055c272.o
++obj-$(CONFIG_DRM_PANEL_RAYDIUM_RM692H0) += panel-raydium-rm692h0.o
+diff --git a/drivers/input/touchscreen/goodix_berlin_core.c b/drivers/input/touchscreen/goodix_berlin_core.c
+index b0938a4f3..38abe13d0 100644
+--- a/drivers/input/touchscreen/goodix_berlin_core.c
++++ b/drivers/input/touchscreen/goodix_berlin_core.c
+@@ -167,6 +167,7 @@ struct goodix_berlin_core {
+ 	struct regulator *avdd;
+ 	struct regulator *vddio;
+ 	struct gpio_desc *reset_gpio;
++	struct gpio_desc *irq_gpio; /* optional; driven during reset (s5dj) */
+ 	struct touchscreen_properties props;
+ 	struct goodix_berlin_fw_version fw_version;
+ 	struct input_dev *input_dev;
+@@ -246,17 +247,42 @@ static int goodix_berlin_dev_confirm(struct goodix_berlin_core *cd)
+ 	return -EINVAL;
+ }
+ 
++/*
++ * Vendor reset: assert 15ms → deassert → 100ms → confirm.
++ * s5dj: also drive INT/IRQ (phys level) across reset release — classic
++ * Goodix samples INT at that edge for interface/addr strap.
++ */
++static int goodix_berlin_reset_confirm(struct goodix_berlin_core *cd,
++				       int irq_phys, bool drive_irq)
++{
++	if (drive_irq && cd->irq_gpio) {
++		gpiod_direction_output_raw(cd->irq_gpio, irq_phys);
++		usleep_range(100, 200);
++	}
++
++	/* GPIO_ACTIVE_LOW reset: 1=assert (phys LOW), 0=release */
++	gpiod_set_value_cansleep(cd->reset_gpio, 1);
++	usleep_range(15000, 15100);
++	gpiod_set_value_cansleep(cd->reset_gpio, 0);
++	msleep(GOODIX_BERLIN_NORMAL_RESET_DELAY_MS);
++
++	return goodix_berlin_dev_confirm(cd);
++}
++
+ static int goodix_berlin_power_on(struct goodix_berlin_core *cd)
+ {
+ 	int error;
+ 
++	gpiod_set_value_cansleep(cd->reset_gpio, 1);
++	regulator_disable(cd->avdd); /* ignore if already off */
++	usleep_range(10000, 11000);
++
+ 	error = regulator_enable(cd->vddio);
+ 	if (error) {
+ 		dev_err(cd->dev, "Failed to enable vddio: %d\n", error);
+ 		return error;
+ 	}
+ 
+-	/* Vendor waits 3ms for VDDIO to settle */
+ 	usleep_range(3000, 3100);
+ 
+ 	error = regulator_enable(cd->avdd);
+@@ -265,26 +291,39 @@ static int goodix_berlin_power_on(struct goodix_berlin_core *cd)
+ 		goto err_vddio_disable;
+ 	}
+ 
+-	/* Vendor waits 15ms for AVDD to settle */
+-	usleep_range(15000, 15100);
+-
+-	gpiod_set_value_cansleep(cd->reset_gpio, 0);
+-
+-	/* Vendor waits 4ms for Firmware to initialize */
+-	usleep_range(4000, 4100);
+-
+-	error = goodix_berlin_dev_confirm(cd);
++	/* s5dj: IRQ phys HIGH, then LOW, then float (input) during reset */
++	error = goodix_berlin_reset_confirm(cd, 1, true);
++	if (error) {
++		dev_err(cd->dev,
++			"cerro: confirm fail with IRQ phys HIGH; try LOW\n");
++		error = goodix_berlin_reset_confirm(cd, 0, true);
++	}
++	if (error) {
++		dev_err(cd->dev,
++			"cerro: confirm fail with IRQ driven; try float\n");
++		if (cd->irq_gpio)
++			gpiod_direction_input(cd->irq_gpio);
++		error = goodix_berlin_reset_confirm(cd, 0, false);
++	}
+ 	if (error)
+ 		goto err_dev_reset;
+ 
+-	/* Vendor waits 100ms for Firmware to fully boot */
+-	msleep(GOODIX_BERLIN_NORMAL_RESET_DELAY_MS);
++	if (cd->irq_gpio) {
++		error = gpiod_direction_input(cd->irq_gpio);
++		if (error)
++			dev_warn(cd->dev, "irq gpio to input failed: %d\n",
++				 error);
++	}
+ 
+ 	return 0;
+ 
+ err_dev_reset:
+-	gpiod_set_value_cansleep(cd->reset_gpio, 1);
+-	regulator_disable(cd->avdd);
++	if (cd->irq_gpio)
++		gpiod_direction_input(cd->irq_gpio);
++	dev_err(cd->dev,
++		"cerro: s5dj leave powered for debug (skip power-off on fail)\n");
++	return error;
++
+ err_vddio_disable:
+ 	regulator_disable(cd->vddio);
+ 	return error;
+@@ -641,6 +680,14 @@ static int goodix_berlin_input_dev_config(struct goodix_berlin_core *cd,
+ 	if (error)
+ 		return error;
+ 
++	/*
++	 * s5er: some userspace stacks (and an observed live PROP=2 quirk)
++	 * treat POINTER as a mouse/touchpad. Force direct touchscreen props.
++	 */
++	__clear_bit(INPUT_PROP_POINTER, cd->input_dev->propbit);
++	__set_bit(INPUT_PROP_DIRECT, cd->input_dev->propbit);
++	__set_bit(BTN_TOUCH, cd->input_dev->keybit);
++
+ 	error = input_register_device(cd->input_dev);
+ 	if (error)
+ 		return error;
+@@ -751,6 +798,12 @@ int goodix_berlin_probe(struct device *dev, int irq, const struct input_id *id,
+ 		return dev_err_probe(dev, PTR_ERR(cd->reset_gpio),
+ 				     "Failed to request reset gpio\n");
+ 
++	/* s5dj: same TLMM line as interrupts=<162>; drive during reset */
++	cd->irq_gpio = devm_gpiod_get_optional(dev, "irq", GPIOD_IN);
++	if (IS_ERR(cd->irq_gpio))
++		return dev_err_probe(dev, PTR_ERR(cd->irq_gpio),
++				     "Failed to request irq gpio\n");
++
+ 	cd->avdd = devm_regulator_get(dev, "avdd");
+ 	if (IS_ERR(cd->avdd))
+ 		return dev_err_probe(dev, PTR_ERR(cd->avdd),
+diff --git a/drivers/net/ipa/data/ipa_data-v5.5.c b/drivers/net/ipa/data/ipa_data-v5.5.c
+index 741ae21d9..8cefca215 100644
+--- a/drivers/net/ipa/data/ipa_data-v5.5.c
++++ b/drivers/net/ipa/data/ipa_data-v5.5.c
+@@ -135,7 +135,7 @@ static const struct ipa_gsi_endpoint_data ipa_gsi_endpoint_data[] = {
+ 	[IPA_ENDPOINT_AP_MODEM_RX] = {
+ 		.ee_id		= GSI_EE_AP,
+ 		.channel_id	= 1,
+-		.endpoint_id	= 23,
++		.endpoint_id	= 24,
+ 		.toward_ipa	= false,
+ 		.channel = {
+ 			.tre_count	= 256,
+@@ -168,7 +168,7 @@ static const struct ipa_gsi_endpoint_data ipa_gsi_endpoint_data[] = {
+ 	[IPA_ENDPOINT_MODEM_AP_RX] = {
+ 		.ee_id		= GSI_EE_MODEM,
+ 		.channel_id	= 7,
+-		.endpoint_id	= 21,
++		.endpoint_id	= 22,
+ 		.toward_ipa	= false,
+ 	},
+ 	[IPA_ENDPOINT_MODEM_DL_NLO_TX] = {
+diff --git a/drivers/net/wireless/ath/ath12k/Kconfig b/drivers/net/wireless/ath/ath12k/Kconfig
+index 4a2b240f9..e90f4b58b 100644
+--- a/drivers/net/wireless/ath/ath12k/Kconfig
++++ b/drivers/net/wireless/ath/ath12k/Kconfig
+@@ -6,7 +6,7 @@ config ATH12K
+ 	select MHI_BUS
+ 	select QRTR
+ 	select QRTR_MHI
+-	select PCI_PWRCTRL_PWRSEQ if HAVE_PWRCTRL
++	imply PCI_PWRCTRL_PWRSEQ if HAVE_PWRCTRL
+ 	help
+ 	  Enable support for Qualcomm Technologies Wi-Fi 7 (IEEE
+ 	  802.11be) family of chipsets, for example WCN7850 and
+diff --git a/drivers/pci/controller/dwc/pcie-qcom.c b/drivers/pci/controller/dwc/pcie-qcom.c
+index d8eb52857..6169bfcf7 100644
+--- a/drivers/pci/controller/dwc/pcie-qcom.c
++++ b/drivers/pci/controller/dwc/pcie-qcom.c
+@@ -116,6 +116,15 @@
+ #define PHY_REFCLK_SSP_EN			BIT(16)
+ #define PHY_REFCLK_USE_PAD			BIT(12)
+ 
++/*
++ * s5eo: pineapple/cerro PARF CESTA CLKREQ mux (qcom,pcie-clkreq-offset).
++ * With CRM→CESTA D0 votes, keep CLKREQ routed to CESTA (AOSP
++ * msm_pcie_parf_cesta_config). s5en cleared SEL without CRM — still DNF.
++ */
++#define PARF_CESTA_CLKREQ_CFG			0x2c48
++#define PARF_CESTA_CLKREQ_SEL			BIT(0)
++#define PARF_CESTA_L1SUB_TIMEOUT_EXT_INT_EN	BIT(3)
++
+ /* PARF_CONFIG_BITS register fields */
+ #define PHY_RX0_EQ(x)				FIELD_PREP(GENMASK(26, 24), x)
+ 
+@@ -325,6 +334,7 @@ static void qcom_pcie_perst_deassert(struct qcom_pcie *pcie)
+ static int qcom_pcie_start_link(struct dw_pcie *pci)
+ {
+ 	struct qcom_pcie *pcie = to_qcom_pcie(pci);
++	u32 ltssm;
+ 
+ 	qcom_pcie_common_set_equalization(pci);
+ 
+@@ -335,6 +345,10 @@ static int qcom_pcie_start_link(struct dw_pcie *pci)
+ 	if (pcie->cfg->ops->ltssm_enable)
+ 		pcie->cfg->ops->ltssm_enable(pcie);
+ 
++	/* s5ee: PARF LTSSM snapshot right after LTSSM_EN */
++	ltssm = readl(pcie->parf + PARF_LTSSM);
++	dev_info(pci->dev, "cerro: PARF_LTSSM=0x%x after LTSSM_EN\n", ltssm);
++
+ 	return 0;
+ }
+ 
+@@ -665,14 +679,383 @@ static int qcom_pcie_post_init_1_0_0(struct qcom_pcie *pcie)
+ 	return 0;
+ }
+ 
++/*
++ * Cerro s5ej/s5ek: AOSP module_param
++ *   pci-msm-drv.pcie_sm_regs=0x1D07000,0x1040,0x1048,0x3000,0x2
++ * = BASE, PWR_CTRL_OFF, PWR_MASK_OFF, INSTANCE_STRIDE, NUM_INSTANCES.
++ * Early override: PWR_CTRL/MASK=1 per instance (s5ej — still DNF).
++ * s5ek: also load qcom,pcie-sm-seq / branch-seq from cerro downstream DT
++ * (vb_00 pcie0) then clear overrides and set SM start bit — mirrors
++ * msm_pcie_cesta_load_sm_seq() before LTSSM_EN.
++ */
++#define CERRO_PCIE_SM_PHYS		0x1d07000UL
++#define CERRO_PCIE_SM_SIZE		0x7000
++#define CERRO_PCIE_SM_PWR_CTRL		0x1040
++#define CERRO_PCIE_SM_PWR_MASK		0x1048
++#define CERRO_PCIE_SM_INST_STRIDE	0x3000
++#define CERRO_PCIE_SM_NUM_INST		2
++#define CERRO_PCIE_SM_BRANCH_OFF		0x1000
++#define CERRO_PCIE_SM_START_OFF		0x1090
++
++/* AOSP pineapple crm@1d01000 — minimal MMIO path (no full crm.o) */
++#define CERRO_PCIE_CRM_PHYS		0x1d01000UL
++#define CERRO_PCIE_CRM_SIZE		0x3000
++#define CERRO_PCIE_CRMC_PHYS		0x1d05000UL
++#define CERRO_PCIE_CRMC_SIZE		0x2000
++#define CERRO_PCIE_PHY_PHYS		0x1c06000UL
++#define CERRO_PCIE_PHY_SIZE		0x2000
++#define CERRO_PCIE_PHY_STATUS_OFF	0x214
++#define CERRO_PCIE_PHY_STATUS_BIT	BIT(6)
++
++/* PERF_LVL_GEN4 after msm_pcie_cesta_map_save(Gen4): gen + L1SS = 5 */
++#define CERRO_CESTA_PERF_GEN4		5
++
++static const u32 cerro_pcie_sm_seq[] = {
++	0x1c018081, 0x70074002, 0x50028000, 0x28007003,
++	0x80804002, 0x70021c01, 0x18001802, 0x70005000,
++	0x10004000, 0x80814002, 0x18001c01, 0x1c018080,
++	0x100,
++};
++
++static const u32 cerro_pcie_sm_branch_seq[] = {
++	0x04, 0x1c, 0x24, 0x2c, 0x00, 0x00, 0x00,
++};
++
++static const u32 cerro_pcie_phy_seq[][3] = {
++	{ 0x0240, 0x0003, 0 },
++	{ 0x00c0, 0x0001, 0 },
++	{ 0x00cc, 0x0062, 0 },
++	{ 0x00d0, 0x0002, 0 },
++	{ 0x0060, 0x00f8, 0 },
++	{ 0x0064, 0x0001, 0 },
++	{ 0x0000, 0x0093, 0 },
++	{ 0x0004, 0x0001, 0 },
++	{ 0x00e0, 0x0090, 0 },
++	{ 0x00e4, 0x0082, 0 },
++	{ 0x00f4, 0x0007, 0 },
++	{ 0x0070, 0x0002, 0 },
++	{ 0x0010, 0x0002, 0 },
++	{ 0x0074, 0x0016, 0 },
++	{ 0x0014, 0x0016, 0 },
++	{ 0x0078, 0x0036, 0 },
++	{ 0x0018, 0x0036, 0 },
++	{ 0x0110, 0x0008, 0 },
++	{ 0x00bc, 0x000a, 0 },
++	{ 0x0120, 0x0042, 0 },
++	{ 0x0080, 0x0004, 0 },
++	{ 0x0084, 0x000d, 0 },
++	{ 0x0020, 0x000a, 0 },
++	{ 0x0024, 0x001a, 0 },
++	{ 0x0088, 0x0041, 0 },
++	{ 0x0028, 0x0034, 0 },
++	{ 0x0090, 0x00ab, 0 },
++	{ 0x0094, 0x00aa, 0 },
++	{ 0x0098, 0x0001, 0 },
++	{ 0x0030, 0x0055, 0 },
++	{ 0x0034, 0x0055, 0 },
++	{ 0x0038, 0x0001, 0 },
++	{ 0x0140, 0x0014, 0 },
++	{ 0x0164, 0x0034, 0 },
++	{ 0x003c, 0x0001, 0 },
++	{ 0x001c, 0x0004, 0 },
++	{ 0x0174, 0x0016, 0 },
++	{ 0x01bc, 0x000f, 0 },
++	{ 0x0170, 0x00a0, 0 },
++	{ 0x11a4, 0x0038, 0 },
++	{ 0x10dc, 0x0011, 0 },
++	{ 0x1160, 0x00bf, 0 },
++	{ 0x1164, 0x00bf, 0 },
++	{ 0x1168, 0x00b7, 0 },
++	{ 0x116c, 0x00ea, 0 },
++	{ 0x115c, 0x003f, 0 },
++	{ 0x1174, 0x005c, 0 },
++	{ 0x1178, 0x009c, 0 },
++	{ 0x117c, 0x001a, 0 },
++	{ 0x1180, 0x0089, 0 },
++	{ 0x1170, 0x00dc, 0 },
++	{ 0x1188, 0x0094, 0 },
++	{ 0x118c, 0x005b, 0 },
++	{ 0x1190, 0x001a, 0 },
++	{ 0x1194, 0x0089, 0 },
++	{ 0x10cc, 0x0000, 0 },
++	{ 0x1008, 0x0009, 0 },
++	{ 0x1014, 0x0005, 0 },
++	{ 0x104c, 0x0008, 0 },
++	{ 0x1050, 0x0008, 0 },
++	{ 0x10d8, 0x000f, 0 },
++	{ 0x1118, 0x001c, 0 },
++	{ 0x10f8, 0x0007, 0 },
++	{ 0x11f8, 0x0008, 0 },
++	{ 0x1600, 0x0000, 0 },
++	{ 0x0e84, 0x0015, 0 },
++	{ 0x0e90, 0x003f, 0 },
++	{ 0x0ee4, 0x0002, 0 },
++	{ 0x0e40, 0x0009, 0 },
++	{ 0x0e3c, 0x0015, 0 },
++	{ 0x19a4, 0x0038, 0 },
++	{ 0x18dc, 0x0011, 0 },
++	{ 0x1960, 0x00bf, 0 },
++	{ 0x1964, 0x00bf, 0 },
++	{ 0x1968, 0x00b7, 0 },
++	{ 0x196c, 0x00ea, 0 },
++	{ 0x195c, 0x003f, 0 },
++	{ 0x1974, 0x005c, 0 },
++	{ 0x1978, 0x009c, 0 },
++	{ 0x197c, 0x001a, 0 },
++	{ 0x1980, 0x0089, 0 },
++	{ 0x1970, 0x00dc, 0 },
++	{ 0x1988, 0x0094, 0 },
++	{ 0x198c, 0x005b, 0 },
++	{ 0x1990, 0x001a, 0 },
++	{ 0x1994, 0x0089, 0 },
++	{ 0x18cc, 0x0000, 0 },
++	{ 0x1808, 0x0009, 0 },
++	{ 0x1814, 0x0005, 0 },
++	{ 0x184c, 0x0008, 0 },
++	{ 0x1850, 0x0008, 0 },
++	{ 0x18d8, 0x000f, 0 },
++	{ 0x1918, 0x001c, 0 },
++	{ 0x18f8, 0x0007, 0 },
++	{ 0x19f8, 0x0008, 0 },
++	{ 0x1684, 0x0015, 0 },
++	{ 0x1690, 0x003f, 0 },
++	{ 0x16e4, 0x0002, 0 },
++	{ 0x1640, 0x0009, 0 },
++	{ 0x163c, 0x0015, 0 },
++	{ 0x02dc, 0x0005, 0 },
++	{ 0x0388, 0x0077, 0 },
++	{ 0x0398, 0x000b, 0 },
++	{ 0x06a4, 0x001e, 0 },
++	{ 0x06f4, 0x0027, 0 },
++	{ 0x03e0, 0x000f, 0 },
++	{ 0x060c, 0x001d, 0 },
++	{ 0x0614, 0x0007, 0 },
++	{ 0x0620, 0x00c1, 0 },
++	{ 0x0694, 0x0000, 0 },
++	{ 0x03d0, 0x008c, 0 },
++	{ 0x0368, 0x0017, 0 },
++	{ 0x0370, 0x002e, 0 },
++	{ 0x0200, 0x0000, 0 },
++	{ 0x0244, 0x0003, 0 },
++};
++
++static void cerro_pcie_enable_cesta_parf(struct qcom_pcie *pcie)
++{
++	u32 val, nval;
++
++	val = readl(pcie->parf + PARF_CESTA_CLKREQ_CFG);
++	nval = val | PARF_CESTA_CLKREQ_SEL | PARF_CESTA_L1SUB_TIMEOUT_EXT_INT_EN;
++	writel(nval, pcie->parf + PARF_CESTA_CLKREQ_CFG);
++	dev_info(pcie->pci->dev,
++		 "cerro: PARF_CESTA_CLKREQ_CFG 0x%x -> 0x%x (SEL+L1TO)\n",
++		 val, readl(pcie->parf + PARF_CESTA_CLKREQ_CFG));
++}
++
++/*
++ * Minimal CRM HW-DRV0 → CESTA D0 vote matching AOSP
++ * msm_pcie_enable_cesta() / msm_pcie_cesta_map_apply(D0_STATE).
++ * Offsets from AOSP drivers/soc/qcom/crm.c (qcom,pcie-crm).
++ */
++static int cerro_pcie_crm_d0(struct qcom_pcie *pcie)
++{
++	void __iomem *base, *crmc;
++	u32 crm_en, crm_cfg, num_ch, num_pwr, num_perf;
++	u32 chn_update, ch, drv_id = 0;
++	u32 pwr_off[2] = { 0x0, 0x40 }; /* PWR_ST0 / PWR_ST1 */
++	u32 res, j, offset, sts;
++	int retry, ret = 0;
++
++	base = ioremap(CERRO_PCIE_CRM_PHYS, CERRO_PCIE_CRM_SIZE);
++	if (!base) {
++		dev_err(pcie->pci->dev, "cerro: CRM ioremap failed\n");
++		return -ENOMEM;
++	}
++
++	crm_en = readl(base + 0xc);
++	if (!crm_en) {
++		dev_err(pcie->pci->dev, "cerro: CRM_ENABLE=0 — skip D0 vote\n");
++		iounmap(base);
++		return -ENODEV;
++	}
++
++	crm_cfg = readl(base + 0x4);
++	num_ch = (crm_cfg >> 4) & 0xf;
++	num_pwr = crm_cfg & 0xf;
++	num_perf = (crm_cfg >> 8) & 0xf;
++	dev_info(pcie->pci->dev,
++		 "cerro: CRM en=0x%x cfg=0x%x ch=%u pwr=%u perf_vcd=%u\n",
++		 crm_en, crm_cfg, num_ch, num_pwr, num_perf);
++
++	if (!num_ch || !num_perf) {
++		dev_err(pcie->pci->dev, "cerro: CRM cfg looks empty\n");
++		iounmap(base);
++		return -EINVAL;
++	}
++
++	/* Select free channel (CHN_UPDATE @ 0x1020 + drv*4) */
++	chn_update = readl(base + 0x1020 + drv_id * 4);
++	if (!chn_update)
++		ch = 0;
++	else if (chn_update & BIT(0))
++		ch = 1;
++	else if (chn_update & BIT(1))
++		ch = 0;
++	else {
++		dev_err(pcie->pci->dev, "cerro: CRM no free channel (upd=0x%x)\n",
++			chn_update);
++		iounmap(base);
++		return -EBUSY;
++	}
++
++	/*
++	 * PERF_OL VCD: DRV_BASE=0x200, DRV_DISTANCE=0x200,
++	 * DRV_RESOURCE_DISTANCE=0x4, PWR_ST_CHN_DISTANCE=0x4
++	 * Vote GEN4 for every PERF resource so sibling RCDs are not left D3.
++	 * Only POWER_STATE_0/1 are used by AOSP MAX_POWER_STATE.
++	 */
++	for (res = 0; res < num_perf; res++) {
++		for (j = 0; j < 2 && j < num_pwr; j++) {
++			offset = 0x200 + drv_id * 0x200;
++			offset += pwr_off[j];
++			offset += ch * num_perf * 4;
++			offset += res * 4;
++			writel(CERRO_CESTA_PERF_GEN4, base + offset);
++		}
++	}
++	wmb();
++
++	/* Channel switch */
++	writel(BIT(ch), base + 0x1020 + drv_id * 4);
++	retry = 100;
++	do {
++		sts = readl(base + 0x1000 + drv_id * 4);
++		if (ch == 0)
++			sts &= BIT(0);
++		else
++			sts &= BIT(1);
++		udelay(100);
++	} while (sts != BIT(ch) && --retry);
++
++	if (!retry) {
++		dev_err(pcie->pci->dev,
++			"cerro: CRM channel switch timeout ch=%u busy=0x%x\n",
++			ch, readl(base + 0x1000 + drv_id * 4));
++		ret = -EBUSY;
++	}
++
++	crmc = ioremap(CERRO_PCIE_CRMC_PHYS, CERRO_PCIE_CRMC_SIZE);
++	if (crmc) {
++		/* CURR_PERF_OL for resource 0 @ crmc + 0xc */
++		dev_info(pcie->pci->dev,
++			 "cerro: CRM D0 ch=%u curr_perf_ol[0]=0x%x aggr=0x%x\n",
++			 ch, readl(crmc + 0xc), readl(crmc + 0x4));
++		iounmap(crmc);
++	} else {
++		dev_info(pcie->pci->dev, "cerro: CRM D0 ch=%u (crmc map fail)\n",
++			 ch);
++	}
++
++	iounmap(base);
++	return ret;
++}
++
++static void cerro_pcie_apply_phy_seq(struct qcom_pcie *pcie)
++{
++	void __iomem *phy;
++	unsigned int i;
++	u32 sts;
++	int retry = 1000;
++
++	phy = ioremap(CERRO_PCIE_PHY_PHYS, CERRO_PCIE_PHY_SIZE);
++	if (!phy) {
++		dev_err(pcie->pci->dev, "cerro: PHY ioremap failed\n");
++		return;
++	}
++
++	for (i = 0; i < ARRAY_SIZE(cerro_pcie_phy_seq); i++) {
++		writel(cerro_pcie_phy_seq[i][1],
++		       phy + cerro_pcie_phy_seq[i][0]);
++		if (cerro_pcie_phy_seq[i][2])
++			usleep_range(cerro_pcie_phy_seq[i][2],
++				     cerro_pcie_phy_seq[i][2] + 1);
++	}
++	wmb();
++	usleep_range(1000, 1500);
++
++	do {
++		sts = readl(phy + CERRO_PCIE_PHY_STATUS_OFF);
++		if (sts & CERRO_PCIE_PHY_STATUS_BIT)
++			break;
++		usleep_range(1000, 1500);
++	} while (--retry);
++
++	dev_info(pcie->pci->dev,
++		 "cerro: phy-seq %zu applied status@0x214=0x%x %s\n",
++		 ARRAY_SIZE(cerro_pcie_phy_seq), sts,
++		 (sts & CERRO_PCIE_PHY_STATUS_BIT) ? "ready" : "NOT-ready");
++	iounmap(phy);
++}
++
++static void cerro_pcie_sm_init(struct qcom_pcie *pcie)
++{
++	void __iomem *sm;
++	int i;
++	u32 start;
++
++	sm = ioremap(CERRO_PCIE_SM_PHYS, CERRO_PCIE_SM_SIZE);
++	if (!sm) {
++		dev_err(pcie->pci->dev, "cerro: pcie_sm ioremap failed\n");
++		return;
++	}
++
++	/* Match AOSP module_init early PWR overrides */
++	for (i = 0; i < CERRO_PCIE_SM_NUM_INST; i++) {
++		u32 off = i * CERRO_PCIE_SM_INST_STRIDE;
++
++		writel(0x1, sm + CERRO_PCIE_SM_PWR_CTRL + off);
++		writel(0x1, sm + CERRO_PCIE_SM_PWR_MASK + off);
++	}
++	wmb();
++
++	/* msm_pcie_cesta_load_sm_seq: drop overrides, load microcode, start */
++	for (i = 0; i < CERRO_PCIE_SM_NUM_INST; i++) {
++		u32 off = i * CERRO_PCIE_SM_INST_STRIDE;
++
++		writel(0x0, sm + CERRO_PCIE_SM_PWR_CTRL + off);
++		writel(0x0, sm + CERRO_PCIE_SM_PWR_MASK + off);
++	}
++	for (i = 0; i < ARRAY_SIZE(cerro_pcie_sm_seq); i++)
++		writel(cerro_pcie_sm_seq[i], sm + 4 * i);
++	for (i = 0; i < ARRAY_SIZE(cerro_pcie_sm_branch_seq); i++)
++		writel(cerro_pcie_sm_branch_seq[i],
++		       sm + CERRO_PCIE_SM_BRANCH_OFF + 4 * i);
++	start = readl(sm + CERRO_PCIE_SM_START_OFF);
++	writel(start | BIT(0), sm + CERRO_PCIE_SM_START_OFF);
++	wmb();
++
++	dev_info(pcie->pci->dev,
++		 "cerro: pcie_sm seq loaded start=0x%x i0ctrl=0x%x i0mask=0x%x\n",
++		 readl(sm + CERRO_PCIE_SM_START_OFF),
++		 readl(sm + CERRO_PCIE_SM_PWR_CTRL),
++		 readl(sm + CERRO_PCIE_SM_PWR_MASK));
++	iounmap(sm);
++}
++
+ static void qcom_pcie_2_3_2_ltssm_enable(struct qcom_pcie *pcie)
+ {
+ 	u32 val;
+ 
++	/* s5eo: CRM D0 + CESTA SEL immediately before LTSSM (AOSP order) */
++	cerro_pcie_crm_d0(pcie);
++	cerro_pcie_enable_cesta_parf(pcie);
++	cerro_pcie_sm_init(pcie);
++
+ 	/* enable link training */
+ 	val = readl(pcie->parf + PARF_LTSSM);
+ 	val |= LTSSM_EN;
+ 	writel(val, pcie->parf + PARF_LTSSM);
++	dev_info(pcie->pci->dev, "cerro: PARF_LTSSM=0x%x after LTSSM_EN\n",
++		 readl(pcie->parf + PARF_LTSSM));
+ }
+ 
+ static int qcom_pcie_get_resources_2_3_2(struct qcom_pcie *pcie)
+@@ -1039,12 +1422,23 @@ static int qcom_pcie_init_2_7_0(struct qcom_pcie *pcie)
+ 	val &= ~PHY_TEST_PWR_DOWN;
+ 	writel(val, pcie->parf + PARF_PHY_CTRL);
+ 
++	/*
++	 * s5el: AOSP linked gold has PARF_PHY_REFCLK(+0x4c)=0x1019
++	 * (USE_PAD, !SSP_EN). Prior s5ef–s5ek forced SSP_EN→0x10019 — wrong.
++	 */
++	val = readl(pcie->parf + PARF_PHY_REFCLK);
++	val &= ~PHY_REFCLK_SSP_EN;
++	val |= PHY_REFCLK_USE_PAD;
++	writel(val, pcie->parf + PARF_PHY_REFCLK);
++	dev_info(dev, "cerro: early PARF_PHY_REFCLK=0x%x (USE_PAD, !SSP)\n",
++		 readl(pcie->parf + PARF_PHY_REFCLK));
++
+ 	qcom_pcie_configure_dbi_atu_base(pcie);
+ 
+-	/* MAC PHY_POWERDOWN MUX DISABLE  */
+-	val = readl(pcie->parf + PARF_SYS_CTRL);
+-	val &= ~MAC_PHY_POWERDOWN_IN_P2_D_MUX_EN;
+-	writel(val, pcie->parf + PARF_SYS_CTRL);
++	/* s5em: AOSP pci-msm writes absolute PARF_SYS_CTRL=0x365E */
++	writel(0x365e, pcie->parf + PARF_SYS_CTRL);
++	dev_info(dev, "cerro: PARF_SYS_CTRL=0x%x (AOSP gold)\n",
++		 readl(pcie->parf + PARF_SYS_CTRL));
+ 
+ 	val = readl(pcie->parf + PARF_MHI_CLOCK_RESET_CTRL);
+ 	val |= BYPASS;
+@@ -1073,6 +1467,29 @@ static int qcom_pcie_init_2_7_0(struct qcom_pcie *pcie)
+ static int qcom_pcie_post_init_2_7_0(struct qcom_pcie *pcie)
+ {
+ 	const struct qcom_pcie_cfg *pcie_cfg = pcie->cfg;
++	u32 val;
++
++	/*
++	 * s5el: match AOSP linked gold PARF_PHY_REFCLK=0x1019 (USE_PAD).
++	 */
++	val = readl(pcie->parf + PARF_PHY_REFCLK);
++	val &= ~PHY_REFCLK_SSP_EN;
++	val |= PHY_REFCLK_USE_PAD;
++	writel(val, pcie->parf + PARF_PHY_REFCLK);
++	dev_info(pcie->pci->dev, "cerro: PARF_PHY_REFCLK=0x%x (USE_PAD, !SSP)\n",
++		 readl(pcie->parf + PARF_PHY_REFCLK));
++
++	cerro_pcie_sm_init(pcie);
++
++	/* s5em: reinforce AOSP PARF_SYS_CTRL=0x365E before link train */
++	writel(0x365e, pcie->parf + PARF_SYS_CTRL);
++	dev_info(pcie->pci->dev, "cerro: post PARF_SYS_CTRL=0x%x\n",
++		 readl(pcie->parf + PARF_SYS_CTRL));
++
++	/* s5eo: CRM→CESTA D0 + phy-sequence (AOSP enable_cesta / phy_init) */
++	cerro_pcie_crm_d0(pcie);
++	cerro_pcie_enable_cesta_parf(pcie);
++	cerro_pcie_apply_phy_seq(pcie);
+ 
+ 	if (pcie_cfg->override_no_snoop)
+ 		writel(WR_NO_SNOOP_OVERRIDE_EN | RD_NO_SNOOP_OVERRIDE_EN,
+@@ -1380,11 +1797,23 @@ static int qcom_pcie_host_init(struct dw_pcie_rp *pp)
+ 			goto err_disable_phy;
+ 	}
+ 
+-	if (!pp->skip_pwrctrl_off) {
+-		ret = pci_pwrctrl_power_on_devices(pci->dev);
+-		if (ret)
+-			goto err_pwrctrl_destroy;
+-	}
++	/*
++	 * Always power on for cold probe / resume. skip_pwrctrl_off only
++	 * gates power *off* during suspend (PME/Vaux). Using it to skip
++	 * power_on left WCN WLAN_EN low and "Device not found" on cerro.
++	 */
++	ret = pci_pwrctrl_power_on_devices(pci->dev);
++	dev_info(pci->dev,
++		 "cerro: pwrctrl_power_on skip_off=%d suspended=%d ret=%d\n",
++		 pp->skip_pwrctrl_off, pci->suspended, ret);
++	if (ret)
++		goto err_pwrctrl_destroy;
++
++	/*
++	 * Cerro WCN7850: allow PMU/WLAN_EN rails to settle while PERST# is
++	 * still asserted before link train (s5dz +150ms still DNF; s5ea +400).
++	 */
++	msleep(400);
+ 
+ 	if (pcie->cfg->ops->post_init) {
+ 		ret = pcie->cfg->ops->post_init(pcie);
+@@ -1399,6 +1828,20 @@ static int qcom_pcie_host_init(struct dw_pcie_rp *pp)
+ 	qcom_pcie_configure_ports(pcie);
+ 
+ 	qcom_pcie_perst_deassert(pcie);
++	/* Extra settle after PERST# release before DWC starts waiting. */
++	msleep(50);
++	dev_info(pci->dev, "cerro: PERST deasserted after pwrseq settle\n");
++
++	/*
++	 * s5ee: one extra PERST assert/deassert cycle (AOSP msm_pcie
++	 * often pulses PERST around power/link bring-up).
++	 */
++	msleep(100);
++	qcom_pcie_perst_assert(pcie);
++	msleep(100);
++	qcom_pcie_perst_deassert(pcie);
++	msleep(100);
++	dev_info(pci->dev, "cerro: PERST re-pulse done (s5ee)\n");
+ 
+ 	if (pcie->cfg->ops->config_sid) {
+ 		ret = pcie->cfg->ops->config_sid(pcie);
+diff --git a/drivers/pci/pwrctrl/Kconfig b/drivers/pci/pwrctrl/Kconfig
+index 9eec767cd..ecfd49993 100644
+--- a/drivers/pci/pwrctrl/Kconfig
++++ b/drivers/pci/pwrctrl/Kconfig
+@@ -7,9 +7,12 @@ config PCI_PWRCTRL
+ 	tristate
+ 
+ config PCI_PWRCTRL_PWRSEQ
+-	tristate
++	tristate "PCI Power Control via power sequencing (WCN/ath11k/ath12k)"
+ 	select POWER_SEQUENCING
+ 	select PCI_PWRCTRL
++	help
++	  Power-sequenced PCI endpoints such as WCN7850 (ath12k). Prefer Y so
++	  the slot is powered before the PCIe host finishes first link train.
+ 
+ config PCI_PWRCTRL_GENERIC
+ 	tristate "Generic PCI Power Control driver for PCI slots and endpoints"
+diff --git a/drivers/pci/pwrctrl/pci-pwrctrl-pwrseq.c b/drivers/pci/pwrctrl/pci-pwrctrl-pwrseq.c
+index a308bf4b5..197c3ae72 100644
+--- a/drivers/pci/pwrctrl/pci-pwrctrl-pwrseq.c
++++ b/drivers/pci/pwrctrl/pci-pwrctrl-pwrseq.c
+@@ -103,6 +103,19 @@ static int pwrseq_pwrctrl_probe(struct platform_device *pdev)
+ 		return dev_err_probe(dev, ret,
+ 				     "Failed to register the pwrctrl wrapper\n");
+ 
++	/*
++	 * Cerro/WCN7850: qcom host may finish link-train before this module
++	 * binds, so power_on_devices() either EPROBE_DEFERs forever in a race
++	 * or runs while drvdata is not ready and quietly no-ops. Force the
++	 * WLAN pwrseq on at probe; host_init will refcount-enable again.
++	 */
++	ret = pwrseq_pwrctrl_power_on(&pwrseq->pwrctrl);
++	if (ret)
++		return dev_err_probe(dev, ret,
++				     "Failed to power on pwrseq target '%s'\n",
++				     pdata->target);
++	dev_info(dev, "cerro: pwrseq target '%s' powered on\n", pdata->target);
++
+ 	return 0;
+ }
+ 
+diff --git a/drivers/power/sequencing/pwrseq-qcom-wcn.c b/drivers/power/sequencing/pwrseq-qcom-wcn.c
+index d41793e1f..de5de2ab1 100644
+--- a/drivers/power/sequencing/pwrseq-qcom-wcn.c
++++ b/drivers/power/sequencing/pwrseq-qcom-wcn.c
+@@ -36,6 +36,9 @@ struct pwrseq_qcom_wcn_ctx {
+ 	struct gpio_desc *bt_gpio;
+ 	struct gpio_desc *wlan_gpio;
+ 	struct gpio_desc *xo_clk_gpio;
++	/* Cerro: AOSP cnss sw-ctrl / wlan-sw-ctrl (tlmm 18/19) */
++	struct gpio_desc *sw_ctrl_gpio;
++	struct gpio_desc *wlan_sw_ctrl_gpio;
+ 	struct clk *clk;
+ 	unsigned long last_gpio_enable_jf;
+ };
+@@ -202,6 +205,22 @@ static int pwrseq_qcom_wcn_wlan_enable(struct pwrseq_device *pwrseq)
+ 	struct pwrseq_qcom_wcn_ctx *ctx = pwrseq_device_get_drvdata(pwrseq);
+ 
+ 	pwrseq_qcom_wcn_ensure_gpio_delay(ctx);
++	/*
++	 * Cerro kiwi: assert BT_EN with WLAN for shared PMU before PCIe enum.
++	 */
++	if (ctx->bt_gpio) {
++		gpiod_set_value_cansleep(ctx->bt_gpio, 1);
++		pr_info("cerro: wlan_enable also raised BT_EN\n");
++	}
++	/* AOSP cnss drives these before link; hog failed (pinctrl owns pins). */
++	if (ctx->sw_ctrl_gpio) {
++		gpiod_set_value_cansleep(ctx->sw_ctrl_gpio, 1);
++		pr_info("cerro: wlan_enable raised sw-ctrl\n");
++	}
++	if (ctx->wlan_sw_ctrl_gpio) {
++		gpiod_set_value_cansleep(ctx->wlan_sw_ctrl_gpio, 1);
++		pr_info("cerro: wlan_enable raised wlan-sw-ctrl\n");
++	}
+ 	gpiod_set_value_cansleep(ctx->wlan_gpio, 1);
+ 	ctx->last_gpio_enable_jf = jiffies;
+ 
+@@ -339,7 +358,7 @@ static int pwrseq_qcom_wcn3990_match(struct pwrseq_device *pwrseq,
+ static const struct pwrseq_qcom_wcn_pdata pwrseq_wcn3990_of_data = {
+ 	.vregs = pwrseq_wcn3990_vregs,
+ 	.num_vregs = ARRAY_SIZE(pwrseq_wcn3990_vregs),
+-	.pwup_delay_ms = 50,
++	.pwup_delay_ms = 200,
+ 	.targets = pwrseq_qcom_wcn3990_targets,
+ 	.has_vddio = true,
+ 	.match = pwrseq_qcom_wcn3990_match,
+@@ -358,7 +377,7 @@ static const char *const pwrseq_wcn6750_vregs[] = {
+ static const struct pwrseq_qcom_wcn_pdata pwrseq_wcn6750_of_data = {
+ 	.vregs = pwrseq_wcn6750_vregs,
+ 	.num_vregs = ARRAY_SIZE(pwrseq_wcn6750_vregs),
+-	.pwup_delay_ms = 50,
++	.pwup_delay_ms = 200,
+ 	.gpio_enable_delay_ms = 5,
+ 	.targets = pwrseq_qcom_wcn_targets,
+ };
+@@ -379,7 +398,7 @@ static const char *const pwrseq_wcn6855_vregs[] = {
+ static const struct pwrseq_qcom_wcn_pdata pwrseq_wcn6855_of_data = {
+ 	.vregs = pwrseq_wcn6855_vregs,
+ 	.num_vregs = ARRAY_SIZE(pwrseq_wcn6855_vregs),
+-	.pwup_delay_ms = 50,
++	.pwup_delay_ms = 200,
+ 	.gpio_enable_delay_ms = 5,
+ 	.targets = pwrseq_qcom_wcn6855_targets,
+ };
+@@ -397,7 +416,8 @@ static const char *const pwrseq_wcn7850_vregs[] = {
+ static const struct pwrseq_qcom_wcn_pdata pwrseq_wcn7850_of_data = {
+ 	.vregs = pwrseq_wcn7850_vregs,
+ 	.num_vregs = ARRAY_SIZE(pwrseq_wcn7850_vregs),
+-	.pwup_delay_ms = 50,
++	.pwup_delay_ms = 200,
++	.gpio_enable_delay_ms = 100,
+ 	.targets = pwrseq_qcom_wcn_targets,
+ };
+ 
+@@ -515,6 +535,19 @@ static int pwrseq_qcom_wcn_probe(struct platform_device *pdev)
+ 		return dev_err_probe(dev, PTR_ERR(ctx->xo_clk_gpio),
+ 				     "Failed to get the XO_CLK GPIO\n");
+ 
++	/* Optional: cerro / AOSP cnss antenna & WLAN switch controls */
++	ctx->sw_ctrl_gpio = devm_gpiod_get_optional(dev, "sw-ctrl",
++						    GPIOD_OUT_HIGH);
++	if (IS_ERR(ctx->sw_ctrl_gpio))
++		return dev_err_probe(dev, PTR_ERR(ctx->sw_ctrl_gpio),
++				     "Failed to get sw-ctrl GPIO\n");
++
++	ctx->wlan_sw_ctrl_gpio = devm_gpiod_get_optional(dev, "wlan-sw-ctrl",
++							 GPIOD_OUT_HIGH);
++	if (IS_ERR(ctx->wlan_sw_ctrl_gpio))
++		return dev_err_probe(dev, PTR_ERR(ctx->wlan_sw_ctrl_gpio),
++				     "Failed to get wlan-sw-ctrl GPIO\n");
++
+ 	/*
+ 	 * Set direction to output but keep the current value in order to not
+ 	 * disable the WLAN module accidentally if it's already powered on.
+diff --git a/drivers/soc/qcom/pmic_glink.c b/drivers/soc/qcom/pmic_glink.c
+index 304226157..5004faa25 100644
+--- a/drivers/soc/qcom/pmic_glink.c
++++ b/drivers/soc/qcom/pmic_glink.c
+@@ -281,7 +281,8 @@ static void pmic_glink_rpmsg_remove(struct rpmsg_device *rpdev)
+ }
+ 
+ static const struct rpmsg_device_id pmic_glink_rpmsg_id_match[] = {
+-	{.name = "PMIC_RTR_ADSP_APPS", .driver_data = true },
++	/* driver_data=false: do not require charger_pd PDR (see pmic_glink_adsp_data) */
++	{.name = "PMIC_RTR_ADSP_APPS", .driver_data = false },
+ 	{.name = "PMIC_RTR_SOCCP_APPS", .driver_data = false },
+ 	{}
+ };
+@@ -393,8 +394,12 @@ static const struct pmic_glink_data pmic_glink_adsp_data = {
+ 	.client_mask = BIT(PMIC_GLINK_CLIENT_BATT) |
+ 		       BIT(PMIC_GLINK_CLIENT_ALTMODE) |
+ 		       BIT(PMIC_GLINK_CLIENT_UCSI),
+-	.charger_pdr_service_name = "tms/servreg",
+-	.charger_pdr_service_path = "msm/adsp/charger_pd",
++	/*
++	 * Upstream waits on msm/adsp/charger_pd via tms/servreg. Cerro's ADSP
++	 * servreg only lists audio/root/sensor — PDR lookup fails with -ENOENT
++	 * and qcom_battmgr stays EAGAIN forever. Drop the PDR gate; RPMSG
++	 * PMIC_RTR_ADSP_APPS presence is enough (same as SOCCP path).
++	 */
+ };
+ 
+ static const struct pmic_glink_data pmic_glink_soccp_data = {
+diff --git a/include/drm/drm_mipi_dsi.h b/include/drm/drm_mipi_dsi.h
+index b429acde4..703b5bb4e 100644
+--- a/include/drm/drm_mipi_dsi.h
++++ b/include/drm/drm_mipi_dsi.h
+@@ -136,6 +136,9 @@ struct mipi_dsi_host *of_find_mipi_dsi_host_by_node(struct device_node *node);
+ #define MIPI_DSI_CLOCK_NON_CONTINUOUS	BIT(10)
+ /* transmit data in low power */
+ #define MIPI_DSI_MODE_LPM		BIT(11)
++
++/* DSC: pack multiple slices into one packet (slice_per_pkt > 1). */
++#define MIPI_DSI_MODE_DSC_ALL_SLICES_IN_PKT	BIT(8)
+ /* transmit data ending at the same time for all lanes within one hsync */
+ #define MIPI_DSI_HS_PKT_END_ALIGNED	BIT(12)
+ 
+diff --git a/sound/soc/codecs/aw88261.c b/sound/soc/codecs/aw88261.c
+index 549783d3e..3b6f19904 100644
+--- a/sound/soc/codecs/aw88261.c
++++ b/sound/soc/codecs/aw88261.c
+@@ -13,6 +13,7 @@
+ #include <linux/bitops.h>
+ #include <linux/regmap.h>
+ #include <linux/regulator/consumer.h>
++#include <linux/workqueue.h>
+ #include <sound/soc.h>
+ #include <sound/pcm_params.h>
+ #include <sound/tlv.h>
+@@ -100,10 +101,13 @@ static int aw88261_dev_get_iis_status(struct aw_device *aw_dev)
+ 	if (ret)
+ 		return ret;
+ 	if ((reg_val & AW88261_BIT_PLL_CHECK) != AW88261_BIT_PLL_CHECK) {
+-		dev_dbg(aw_dev->dev, "check pll lock fail,reg_val:0x%04x", reg_val);
++		dev_err(aw_dev->dev, "check pll lock fail, reg_val:0x%04x, expected:0x%x",
++			reg_val, AW88261_BIT_PLL_CHECK);
+ 		return -EINVAL;
+ 	}
+ 
++	dev_info(aw_dev->dev, "check pll lock ok, reg_val:0x%04x", reg_val);
++
+ 	return ret;
+ }
+ 
+@@ -208,10 +212,11 @@ static int aw88261_dev_check_sysst(struct aw_device *aw_dev)
+ 		check_val = reg_val & (~AW88261_BIT_SYSST_CHECK_MASK)
+ 							& AW88261_BIT_SYSST_CHECK;
+ 		if (check_val != AW88261_BIT_SYSST_CHECK) {
+-			dev_dbg(aw_dev->dev, "check sysst fail, reg_val=0x%04x, check:0x%x",
+-				reg_val, AW88261_BIT_SYSST_CHECK);
++			dev_err(aw_dev->dev, "check sysst fail, reg_val=0x%04x, expected=0x%x, attempt %d/%d",
++				reg_val, AW88261_BIT_SYSST_CHECK, i + 1, AW88261_DEV_SYSST_CHECK_MAX);
+ 			usleep_range(AW88261_2000_US, AW88261_2000_US + 10);
+ 		} else {
++			dev_info(aw_dev->dev, "check sysst ok, reg_val=0x%04x", reg_val);
+ 			return 0;
+ 		}
+ 	}
+@@ -512,7 +517,7 @@ static int aw88261_dev_start(struct aw88261 *aw88261)
+ 
+ 	ret = aw88261_dev_configure_syspll(aw88261);
+ 	if (ret) {
+-		dev_dbg(aw_dev->dev, "pll check failed");
++		dev_err(aw_dev->dev, "pll/iis check failed (%d)", ret);
+ 		goto pll_check_fail;
+ 	}
+ 
+@@ -523,7 +528,7 @@ static int aw88261_dev_start(struct aw88261 *aw88261)
+ 	/* check i2s status */
+ 	ret = aw88261_dev_check_sysst(aw_dev);
+ 	if (ret) {
+-		dev_dbg(aw_dev->dev, "sysst check failed");
++		dev_err(aw_dev->dev, "sysst check failed (%d)", ret);
+ 		goto sysst_check_fail;
+ 	}
+ 
+@@ -624,17 +629,17 @@ static void aw88261_start_pa(struct aw88261 *aw88261)
+ 	for (i = 0; i < AW88261_START_RETRIES; i++) {
+ 		ret = aw88261_reg_update(aw88261, aw88261->phase_sync);
+ 		if (ret) {
+-			dev_dbg(aw88261->aw_pa->dev,
++			dev_err(aw88261->aw_pa->dev,
+ 				"aw88261_reg_update failed, cnt:%d, ret:%d\n", i, ret);
+ 			continue;
+ 		}
+ 		ret = aw88261_dev_start(aw88261);
+ 		if (ret) {
+-			dev_dbg(aw88261->aw_pa->dev,
++			dev_err(aw88261->aw_pa->dev,
+ 				"aw88261_dev_start failed, cnt:%d, ret:%d\n", i, ret);
+ 			continue;
+ 		} else {
+-			dev_dbg(aw88261->aw_pa->dev, "start success\n");
++			dev_info(aw88261->aw_pa->dev, "start success\n");
+ 			break;
+ 		}
+ 	}
+@@ -642,7 +647,17 @@ static void aw88261_start_pa(struct aw88261 *aw88261)
+ 		dev_err(aw88261->aw_pa->dev, "start failure (%d)\n", ret);
+ }
+ 
+-static void aw88261_start(struct aw88261 *aw88261)
++static void aw88261_startup_work(struct work_struct *work)
++{
++	struct aw88261 *aw88261 =
++		container_of(work, struct aw88261, start_work.work);
++
++	mutex_lock(&aw88261->lock);
++	aw88261_start_pa(aw88261);
++	mutex_unlock(&aw88261->lock);
++}
++
++static void aw88261_start(struct aw88261 *aw88261, bool sync_start)
+ {
+ 	if (aw88261->aw_pa->fw_status != AW88261_DEV_FW_OK)
+ 		return;
+@@ -650,7 +665,11 @@ static void aw88261_start(struct aw88261 *aw88261)
+ 	if (aw88261->aw_pa->status == AW88261_DEV_PW_ON)
+ 		return;
+ 
+-	aw88261_start_pa(aw88261);
++	if (sync_start == AW88261_SYNC_START)
++		aw88261_start_pa(aw88261);
++	else
++		queue_delayed_work(system_wq, &aw88261->start_work,
++				   msecs_to_jiffies(AW88261_START_WORK_DELAY_MS));
+ }
+ 
+ static int aw88261_set_fmt(struct snd_soc_dai *dai, unsigned int fmt)
+@@ -970,7 +989,7 @@ static int aw88261_profile_set(struct snd_kcontrol *kcontrol,
+ 
+ 	if (aw88261->aw_pa->status) {
+ 		aw88261_dev_stop(aw88261->aw_pa);
+-		aw88261_start(aw88261);
++		aw88261_start(aw88261, AW88261_SYNC_START);
+ 	}
+ 
+ 	mutex_unlock(&aw88261->lock);
+@@ -1038,18 +1057,22 @@ static int aw88261_playback_event(struct snd_soc_dapm_widget *w,
+ 	struct snd_soc_component *component = snd_soc_dapm_to_component(w->dapm);
+ 	struct aw88261 *aw88261 = snd_soc_component_get_drvdata(component);
+ 
+-	mutex_lock(&aw88261->lock);
+ 	switch (event) {
+ 	case SND_SOC_DAPM_PRE_PMU:
+-		aw88261_start(aw88261);
++		mutex_lock(&aw88261->lock);
++		aw88261_start(aw88261, AW88261_ASYNC_START);
++		mutex_unlock(&aw88261->lock);
+ 		break;
+ 	case SND_SOC_DAPM_POST_PMD:
++		/* cancel outside lock — work also takes lock */
++		cancel_delayed_work_sync(&aw88261->start_work);
++		mutex_lock(&aw88261->lock);
+ 		aw88261_dev_stop(aw88261->aw_pa);
++		mutex_unlock(&aw88261->lock);
+ 		break;
+ 	default:
+ 		break;
+ 	}
+-	mutex_unlock(&aw88261->lock);
+ 
+ 	return 0;
+ }
+@@ -1204,6 +1227,8 @@ static int aw88261_codec_probe(struct snd_soc_component *component)
+ 	struct aw88261 *aw88261 = snd_soc_component_get_drvdata(component);
+ 	int ret;
+ 
++	INIT_DELAYED_WORK(&aw88261->start_work, aw88261_startup_work);
++
+ 	ret = aw88261_request_firmware_file(aw88261);
+ 	if (ret)
+ 		return dev_err_probe(aw88261->aw_pa->dev, ret,
+@@ -1227,8 +1252,16 @@ static int aw88261_codec_probe(struct snd_soc_component *component)
+ 	return ret;
+ }
+ 
++static void aw88261_codec_remove(struct snd_soc_component *component)
++{
++	struct aw88261 *aw88261 = snd_soc_component_get_drvdata(component);
++
++	cancel_delayed_work_sync(&aw88261->start_work);
++}
++
+ static const struct snd_soc_component_driver soc_codec_dev_aw88261 = {
+ 	.probe = aw88261_codec_probe,
++	.remove = aw88261_codec_remove,
+ };
+ 
+ static void aw88261_parse_channel_dt(struct aw88261 *aw88261)
+diff --git a/sound/soc/codecs/aw88261.h b/sound/soc/codecs/aw88261.h
+index 270ccf375..554aea278 100644
+--- a/sound/soc/codecs/aw88261.h
++++ b/sound/soc/codecs/aw88261.h
+@@ -523,7 +523,16 @@
+ #define AW88261_VCAL_FACTOR		(1<<13)
+ 
+ #define AW88261_START_RETRIES		(5)
+-#define AW88261_START_WORK_DELAY_MS	(0)
++/*
++ * Cerro s5fy: PRE_PMU is before Audioreach graph_start; sync start fails
++ * PLL lock (no BCLK yet). Queue start after a short delay like aw88081.
++ */
++#define AW88261_START_WORK_DELAY_MS	(200)
++
++enum {
++	AW88261_SYNC_START = 0,
++	AW88261_ASYNC_START,
++};
+ 
+ /* NOTE: 192000 has a reg value donwstream but not listed in datasheet */
+ #define AW88261_RATES (SNDRV_PCM_RATE_8000_48000 | \
+@@ -590,6 +599,7 @@ enum {
+ struct aw88261 {
+ 	struct aw_device *aw_pa;
+ 	struct mutex lock;
++	struct delayed_work start_work;
+ 	struct gpio_desc *reset_gpio;
+ 	struct regmap *regmap;
+ 	struct aw_container *aw_cfg;
+diff --git a/sound/soc/qcom/qdsp6/q6apm-lpass-dais.c b/sound/soc/qcom/qdsp6/q6apm-lpass-dais.c
+index 006b28348..4d39dfc90 100644
+--- a/sound/soc/qcom/qdsp6/q6apm-lpass-dais.c
++++ b/sound/soc/qcom/qdsp6/q6apm-lpass-dais.c
+@@ -159,12 +159,19 @@ static void q6apm_lpass_dai_shutdown(struct snd_pcm_substream *substream, struct
+ 	}
+ }
+ 
++static bool voice_bypass;
++module_param(voice_bypass, bool, 0644);
++MODULE_PARM_DESC(voice_bypass, "Skip ADSP backend graph open/prepare/start during cellular voice call");
++
+ static int q6apm_lpass_dai_trigger(struct snd_pcm_substream *substream, int cmd,
+ 				   struct snd_soc_dai *dai)
+ {
+ 	struct q6apm_lpass_dai_data *dai_data = dev_get_drvdata(dai->dev);
+ 	int ret = 0;
+ 
++	if (voice_bypass)
++		return 0;
++
+ 	switch (cmd) {
+ 	case SNDRV_PCM_TRIGGER_START:
+ 	case SNDRV_PCM_TRIGGER_RESUME:
+@@ -192,6 +199,9 @@ static int q6apm_lpass_dai_prepare(struct snd_pcm_substream *substream, struct s
+ 	int graph_id = dai->id;
+ 	int rc;
+ 
++	if (voice_bypass)
++		return 0;
++
+ 	if (dai_data->is_port_started[dai->id]) {
+ 		q6apm_graph_stop(dai_data->graph[dai->id]);
+ 		dai_data->is_port_started[dai->id] = false;
+@@ -239,6 +249,9 @@ static int q6apm_lpass_dai_startup(struct snd_pcm_substream *substream, struct s
+ 	struct q6apm_graph *graph;
+ 	int graph_id = dai->id;
+ 
++	if (voice_bypass)
++		return 0;
++
+ 	if (substream->stream == SNDRV_PCM_STREAM_CAPTURE) {
+ 		graph = q6apm_graph_open(dai->dev, NULL, dai->dev, graph_id, substream->stream);
+ 		if (IS_ERR(graph)) {
+diff --git a/sound/soc/qcom/qdsp6/q6apm.c b/sound/soc/qcom/qdsp6/q6apm.c
+index 641d6d243..f0c0119ac 100644
+--- a/sound/soc/qcom/qdsp6/q6apm.c
++++ b/sound/soc/qcom/qdsp6/q6apm.c
+@@ -5,7 +5,9 @@
+ #include <linux/delay.h>
+ #include <linux/jiffies.h>
+ #include <linux/kernel.h>
++#include <linux/miscdevice.h>
+ #include <linux/module.h>
++#include <linux/uaccess.h>
+ #include <linux/of.h>
+ #include <linux/of_platform.h>
+ #include <linux/sched.h>
+@@ -850,6 +852,72 @@ static const struct snd_soc_component_driver q6apm_audio_component = {
+ 	.remove_order   = SND_SOC_COMP_ORDER_LAST,
+ };
+ 
++#define CERRO_APM_CMD_GET_CFG		0x01001007
++#define CERRO_APM_CMD_RSP_GET_CFG	0x02001000
++
++static u8 cerro_rsp_buf[4096];
++static size_t cerro_rsp_len;
++
++static ssize_t cerro_apm_read(struct file *filp, char __user *ubuf,
++			      size_t len, loff_t *ppos)
++{
++	return simple_read_from_buffer(ubuf, len, ppos, cerro_rsp_buf, cerro_rsp_len);
++}
++
++static ssize_t cerro_apm_write(struct file *filp, const char __user *ubuf,
++			       size_t len, loff_t *ppos)
++{
++	struct gpr_pkt *pkt;
++	u32 hdr[2];
++	u32 rsp_op = 0;
++	size_t payload_len;
++	int ret;
++
++	if (!g_apm)
++		return -ENODEV;
++	if (len < sizeof(hdr) || len > 16384)
++		return -EINVAL;
++	if (copy_from_user(hdr, ubuf, sizeof(hdr)))
++		return -EFAULT;
++
++	payload_len = len - sizeof(hdr);
++	pkt = audioreach_alloc_apm_cmd_pkt(payload_len, hdr[0], 0);
++	if (IS_ERR(pkt))
++		return PTR_ERR(pkt);
++
++	if (hdr[1])
++		pkt->hdr.dest_port = hdr[1];
++	if (hdr[0] == CERRO_APM_CMD_GET_CFG) {
++		rsp_op = CERRO_APM_CMD_RSP_GET_CFG;
++		cerro_rsp_len = 0;
++	}
++
++	if (payload_len &&
++	    copy_from_user((void *)pkt + GPR_HDR_SIZE + APM_CMD_HDR_SIZE,
++			   ubuf + sizeof(hdr), payload_len)) {
++		kfree(pkt);
++		return -EFAULT;
++	}
++
++	ret = q6apm_send_cmd_sync(g_apm, pkt, rsp_op);
++	dev_info(g_apm->dev, "cerro_apm: opcode=0x%08x dst=0x%x len=%zu ret=%d rsp_status=%u rsp_len=%zu\n",
++		 hdr[0], pkt->hdr.dest_port, payload_len, ret, g_apm->result.status, cerro_rsp_len);
++	kfree(pkt);
++	return ret < 0 ? ret : len;
++}
++
++static const struct file_operations cerro_apm_fops = {
++	.owner = THIS_MODULE,
++	.read = cerro_apm_read,
++	.write = cerro_apm_write,
++};
++
++static struct miscdevice cerro_apm_misc = {
++	.minor = MISC_DYNAMIC_MINOR,
++	.name = "cerro_apm",
++	.fops = &cerro_apm_fops,
++};
++
+ static int apm_probe(gpr_device_t *gdev)
+ {
+ 	struct device *dev = &gdev->dev;
+@@ -888,12 +956,15 @@ static int apm_probe(gpr_device_t *gdev)
+ 	ret = of_platform_populate(dev->of_node, NULL, NULL, dev);
+ 	if (ret)
+ 		snd_soc_unregister_component(dev);
++	else
++		misc_register(&cerro_apm_misc);
+ 
+ 	return ret;
+ }
+ 
+ static void apm_remove(gpr_device_t *gdev)
+ {
++	misc_deregister(&cerro_apm_misc);
+ 	of_platform_depopulate(&gdev->dev);
+ 	snd_soc_unregister_component(&gdev->dev);
+ }
+@@ -921,6 +992,15 @@ static int apm_callback(const struct gpr_resp_pkt *data, void *priv, int op)
+ 	result = data->payload;
+ 
+ 	switch (hdr->opcode) {
++	case CERRO_APM_CMD_RSP_GET_CFG:
++		cerro_rsp_len = min_t(size_t, sizeof(cerro_rsp_buf),
++				      hdr->pkt_size > GPR_HDR_SIZE ? hdr->pkt_size - GPR_HDR_SIZE : 0);
++		if (cerro_rsp_len)
++			memcpy(cerro_rsp_buf, data->payload, cerro_rsp_len);
++		apm->result.opcode = hdr->opcode;
++		apm->result.status = 0;
++		wake_up(&apm->wait);
++		break;
+ 	case APM_CMD_RSP_GET_SPF_STATE:
+ 		apm->result.opcode = hdr->opcode;
+ 		apm->result.status = 0;
+diff --git a/sound/soc/qcom/sc8280xp.c b/sound/soc/qcom/sc8280xp.c
+index 98b15a527..d5d3b816f 100644
+--- a/sound/soc/qcom/sc8280xp.c
++++ b/sound/soc/qcom/sc8280xp.c
+@@ -2,6 +2,7 @@
+ // Copyright (c) 2022, Linaro Limited
+ 
+ #include <dt-bindings/sound/qcom,q6afe.h>
++#include <linux/clk.h>
+ #include <linux/module.h>
+ #include <linux/platform_device.h>
+ #include <sound/soc.h>
+@@ -15,12 +16,16 @@
+ #include "common.h"
+ #include "sdw.h"
+ 
++/* 48 kHz * 32 bits (matches sm8250 / sdm845 MI2S bring-up) */
++#define MI2S_BCLK_RATE		1536000
++
+ struct sc8280xp_snd_data {
+ 	bool stream_prepared[AFE_PORT_MAX];
+ 	struct snd_soc_card *card;
+ 	struct snd_soc_jack jack;
+ 	struct snd_soc_jack dp_jack[8];
+ 	bool jack_setup;
++	struct clk *pri_mi2s_ibit;
+ };
+ 
+ static int sc8280xp_snd_init(struct snd_soc_pcm_runtime *rtd)
+@@ -30,11 +35,21 @@ static int sc8280xp_snd_init(struct snd_soc_pcm_runtime *rtd)
+ 	struct snd_soc_card *card = rtd->card;
+ 	struct snd_soc_jack *dp_jack  = NULL;
+ 	int dp_pcm_id = 0;
++	int i;
+ 
+ 	switch (cpu_dai->id) {
+ 	case PRIMARY_MI2S_RX...QUATERNARY_MI2S_TX:
+ 	case QUINARY_MI2S_RX...QUINARY_MI2S_TX:
+ 		snd_soc_dai_set_fmt(cpu_dai, SND_SOC_DAIFMT_BP_FP);
++		/* AW88261 / external codec is bit/frame clock consumer */
++		for (i = 0; i < rtd->dai_link->num_codecs; i++) {
++			struct snd_soc_dai *codec_dai = snd_soc_rtd_to_codec(rtd, i);
++
++			snd_soc_dai_set_fmt(codec_dai,
++					    SND_SOC_DAIFMT_BC_FC |
++					    SND_SOC_DAIFMT_NB_NF |
++					    SND_SOC_DAIFMT_I2S);
++		}
+ 		break;
+ 	case WSA_CODEC_DMA_RX_0:
+ 	case WSA_CODEC_DMA_RX_1:
+@@ -96,6 +111,56 @@ static int sc8280xp_be_hw_params_fixup(struct snd_soc_pcm_runtime *rtd,
+ 	return 0;
+ }
+ 
++static int sc8280xp_snd_startup(struct snd_pcm_substream *substream)
++{
++	struct snd_soc_pcm_runtime *rtd = snd_soc_substream_to_rtd(substream);
++	struct snd_soc_dai *cpu_dai = snd_soc_rtd_to_cpu(rtd, 0);
++	struct sc8280xp_snd_data *data = snd_soc_card_get_drvdata(rtd->card);
++	int ret;
++
++	switch (cpu_dai->id) {
++	case PRIMARY_MI2S_RX:
++	case PRIMARY_MI2S_TX:
++		if (!IS_ERR_OR_NULL(data->pri_mi2s_ibit)) {
++			ret = clk_set_rate(data->pri_mi2s_ibit, MI2S_BCLK_RATE);
++			if (ret)
++				dev_err(rtd->dev,
++					"pri_mi2s_ibit set_rate(%u) failed: %d\n",
++					MI2S_BCLK_RATE, ret);
++			ret = clk_prepare_enable(data->pri_mi2s_ibit);
++			if (ret) {
++				dev_err(rtd->dev,
++					"pri_mi2s_ibit enable failed: %d\n", ret);
++				return ret;
++			}
++		}
++		break;
++	default:
++		break;
++	}
++
++	return qcom_snd_sdw_startup(substream);
++}
++
++static void sc8280xp_snd_shutdown(struct snd_pcm_substream *substream)
++{
++	struct snd_soc_pcm_runtime *rtd = snd_soc_substream_to_rtd(substream);
++	struct snd_soc_dai *cpu_dai = snd_soc_rtd_to_cpu(rtd, 0);
++	struct sc8280xp_snd_data *data = snd_soc_card_get_drvdata(rtd->card);
++
++	qcom_snd_sdw_shutdown(substream);
++
++	switch (cpu_dai->id) {
++	case PRIMARY_MI2S_RX:
++	case PRIMARY_MI2S_TX:
++		if (!IS_ERR_OR_NULL(data->pri_mi2s_ibit))
++			clk_disable_unprepare(data->pri_mi2s_ibit);
++		break;
++	default:
++		break;
++	}
++}
++
+ static int sc8280xp_snd_prepare(struct snd_pcm_substream *substream)
+ {
+ 	struct snd_soc_pcm_runtime *rtd = snd_soc_substream_to_rtd(substream);
+@@ -115,8 +180,8 @@ static int sc8280xp_snd_hw_free(struct snd_pcm_substream *substream)
+ }
+ 
+ static const struct snd_soc_ops sc8280xp_be_ops = {
+-	.startup = qcom_snd_sdw_startup,
+-	.shutdown = qcom_snd_sdw_shutdown,
++	.startup = sc8280xp_snd_startup,
++	.shutdown = sc8280xp_snd_shutdown,
+ 	.hw_free = sc8280xp_snd_hw_free,
+ 	.prepare = sc8280xp_snd_prepare,
+ };
+@@ -158,6 +223,11 @@ static int sc8280xp_platform_probe(struct platform_device *pdev)
+ 	if (ret)
+ 		return ret;
+ 
++	/* Optional: boards without MI2S (most) simply omit the clock */
++	data->pri_mi2s_ibit = devm_clk_get_optional(dev, "pri_mi2s_ibit");
++	if (IS_ERR(data->pri_mi2s_ibit))
++		return PTR_ERR(data->pri_mi2s_ibit);
++
+ 	card->driver_name = of_device_get_match_data(dev);
+ 	sc8280xp_add_be_ops(card);
+ 	return devm_snd_soc_register_card(dev, card);
