@@ -1,0 +1,24 @@
+[package]
+name = "cerro-camera"
+version = "1.0.0"
+edition = "2021"
+description = "Native 4-lens camera app for Nubia Z60 Ultra (Arch Linux ARM)"
+license = "GPL-3.0-or-later"
+build = "build.rs"
+
+[dependencies]
+slint = { version = "1.19", default-features = false, features = ["std", "compat-1-18", "image-default-formats", "backend-winit", "renderer-femtovg", "renderer-software"] }
+i-slint-backend-winit = "1.19"
+winit = { version = "0.30", default-features = false, features = ["wayland"] }
+chrono = { version = "0.4", default-features = false, features = ["clock", "std"] }
+image = { version = "0.25", default-features = false, features = ["png", "jpeg"] }
+libc = "0.2"
+
+[build-dependencies]
+slint-build = "1.19"
+
+[profile.release]
+opt-level = 3
+lto = false
+codegen-units = 8
+strip = true

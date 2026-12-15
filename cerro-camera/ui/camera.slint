@@ -1,0 +1,567 @@
+export global Sys {
+    in-out property <float> brightness: 0.7;
+}
+
+export global Cam {
+    in-out property <bool> available: true;
+    in-out property <bool> has-frame: false;
+    in-out property <image> frame;
+    in-out property <bool> front: false;
+    in-out property <int> lens: 1; // 0 = 0.5x UW, 1 = 1x Main, 2 = 3x Tele
+    in-out property <string> label: "1× Основная";
+    in-out property <string> message: "Запуск камеры…";
+    in-out property <bool> flash-on: false;
+    in-out property <bool> flash-fx: false;
+    in-out property <bool> af-busy: false;
+    in-out property <int> focus-pos: 550;
+    in-out property <int> manual-exp: 0; // percent: -100 .. +100
+    in-out property <float> zoom: 1.0;
+    in-out property <bool> pro-open: false;
+    in-out property <bool> has-last-photo: false;
+    in-out property <image> last-photo;
+    in-out property <string> toast-text: "";
+    in-out property <float> ui-scale: 1.75;
+
+    callback shoot();
+    callback flip();
+    callback select-lens(int);
+    callback set-focus(int);
+    callback set-exp(int);
+    callback auto-focus(float, float);
+    callback toggle-flash();
+    callback open-gallery();
+}
+
+export component AppWindow inherits Window {
+    title: "Камера Cerro";
+    background: #000000;
+    preferred-width: 412px;
+    preferred-height: 860px;
+
+    property <float> tap-x: 0.5;
+    property <float> tap-y: 0.5;
+    property <bool> tap-vis: false;
+
+    VerticalLayout {
+        width: 100%;
+        height: 100%;
+        spacing: 0px;
+
+        // Top controls bar (pure black when front camera is active, sits cleanly below UDC lens)
+        Rectangle {
+            height: 88px;
+            background: Cam.front ? #000000 : #0b0b0d;
+
+            HorizontalLayout {
+                padding-left: 14px;
+                padding-right: 14px;
+                padding-top: 42px;
+                spacing: 10px;
+                alignment: space-between;
+
+                // Flash toggle with vector lightning bolt
+                Rectangle {
+                    width: 82px;
+                    height: 36px;
+                    border-radius: 18px;
+                    background: Cam.flash-on ? #ffd60a : #1e1e24;
+                    HorizontalLayout {
+                        padding-left: 12px;
+                        padding-right: 12px;
+                        spacing: 5px;
+                        alignment: center;
+                        Path {
+                            width: 14px;
+                            height: 16px;
+                            y: 10px;
+                            viewbox-width: 24;
+                            viewbox-height: 24;
+                            commands: "M 13 2 L 4 14 L 11 14 L 10 22 L 20 10 L 13 10 Z";
+                            fill: Cam.flash-on ? #000000 : #ffffff;
+                        }
+                        Text {
+                            text: Cam.flash-on ? "Вкл" : "Выкл";
+                            color: Cam.flash-on ? #000000 : #ffffff;
+                            font-size: 13px;
+                            font-weight: 600;
+                            vertical-alignment: center;
+                        }
+                    }
+                    TouchArea {
+                        clicked => { Cam.toggle-flash(); }
+                    }
+                }
+
+                // Current camera label
+                Rectangle {
+                    height: 36px;
+                    horizontal-stretch: 1;
+                    Text {
+                        text: Cam.label;
+                        color: #e5e5ea;
+                        font-size: 14px;
+                        font-weight: 600;
+                        horizontal-alignment: center;
+                        vertical-alignment: center;
+                    }
+                }
+
+                // PRO toggle
+                Rectangle {
+                    width: 64px;
+                    height: 36px;
+                    border-radius: 18px;
+                    background: Cam.pro-open ? #0a84ff : #1e1e24;
+                    Text {
+                        text: "PRO";
+                        color: #ffffff;
+                        font-size: 13px;
+                        font-weight: 700;
+                        horizontal-alignment: center;
+                        vertical-alignment: center;
+                    }
+                    TouchArea {
+                        clicked => { Cam.pro-open = !Cam.pro-open; }
+                    }
+                }
+            }
+        }
+
+        // Viewfinder area
+        vf := Rectangle {
+            vertical-stretch: 1;
+            background: #000000;
+            clip: true;
+
+            if Cam.has-frame: Image {
+                source: Cam.frame;
+                width: vf.width * Cam.zoom;
+                height: vf.height * Cam.zoom;
+                x: (vf.width - self.width) / 2;
+                y: (vf.height - self.height) / 2;
+                image-fit: contain;
+            }
+
+            if !Cam.has-frame: Text {
+                text: Cam.message;
+                color: #8e8e93;
+                font-size: 15px;
+                horizontal-alignment: center;
+                vertical-alignment: center;
+            }
+
+            // Tap-to-focus TouchArea
+            TouchArea {
+                width: 100%;
+                height: 100%;
+                clicked => {
+                    if !Cam.front {
+                        root.tap-x = self.mouse-x / vf.width;
+                        root.tap-y = self.mouse-y / vf.height;
+                        root.tap-vis = true;
+                        Cam.auto-focus(root.tap-x, root.tap-y);
+                    }
+                }
+            }
+
+            // Focus ring indicator
+            if (root.tap-vis || Cam.af-busy) && !Cam.front: Rectangle {
+                width: 64px;
+                height: 64px;
+                x: vf.width * root.tap-x - 32px;
+                y: vf.height * root.tap-y - 32px;
+                border-radius: 32px;
+                border-width: 2px;
+                border-color: Cam.af-busy ? #ffd60a : #30d158;
+                background: transparent;
+            }
+
+            // Shutter flash visual effect
+            if Cam.flash-fx: Rectangle {
+                width: 100%;
+                height: 100%;
+                background: #ffffffaa;
+            }
+
+            // Floating toast message
+            if Cam.toast-text != "": Rectangle {
+                x: (vf.width - self.width) / 2;
+                y: 14px;
+                width: min(vf.width - 32px, 280px);
+                height: 34px;
+                border-radius: 17px;
+                background: #141418dd;
+                border-width: 1px;
+                border-color: #ffffff22;
+                Text {
+                    text: Cam.toast-text;
+                    color: #ffffff;
+                    font-size: 13px;
+                    font-weight: 500;
+                    horizontal-alignment: center;
+                    vertical-alignment: center;
+                }
+            }
+
+            // Digital zoom indicator & quick buttons (right edge)
+            if Cam.has-frame: Rectangle {
+                x: vf.width - 48px;
+                y: (vf.height - 108px) / 2;
+                width: 38px;
+                height: 108px;
+                border-radius: 19px;
+                background: #00000099;
+                VerticalLayout {
+                    padding: 4px;
+                    spacing: 4px;
+                    Rectangle {
+                        height: 30px;
+                        border-radius: 15px;
+                        background: #ffffff1a;
+                        Text { text: "+"; color: #ffffff; font-size: 18px; font-weight: 700; horizontal-alignment: center; vertical-alignment: center; }
+                        TouchArea { clicked => { Cam.zoom = min(5.0, Cam.zoom + 0.5); } }
+                    }
+                    Text {
+                        height: 28px;
+                        text: round(Cam.zoom * 10) / 10 + "×";
+                        color: #ffd60a;
+                        font-size: 11px;
+                        font-weight: 700;
+                        horizontal-alignment: center;
+                        vertical-alignment: center;
+                    }
+                    Rectangle {
+                        height: 30px;
+                        border-radius: 15px;
+                        background: #ffffff1a;
+                        Text { text: "−"; color: #ffffff; font-size: 18px; font-weight: 700; horizontal-alignment: center; vertical-alignment: center; }
+                        TouchArea { clicked => { Cam.zoom = max(1.0, Cam.zoom - 0.5); } }
+                    }
+                }
+            }
+
+            // Rear lens switcher pill (ALWAYS visible on rear cameras)
+            if !Cam.front: Rectangle {
+                x: (vf.width - 174px) / 2;
+                y: vf.height - 46px;
+                width: 174px;
+                height: 36px;
+                border-radius: 18px;
+                background: #000000b0;
+                border-width: 1px;
+                border-color: #ffffff22;
+
+                HorizontalLayout {
+                    padding: 3px;
+                    spacing: 4px;
+
+                    Rectangle {
+                        border-radius: 15px;
+                        background: Cam.lens == 0 ? #ffd60a : transparent;
+                        Text {
+                            text: "0.5×";
+                            color: Cam.lens == 0 ? #000000 : #ffffff;
+                            font-size: 13px;
+                            font-weight: 700;
+                            horizontal-alignment: center;
+                            vertical-alignment: center;
+                        }
+                        TouchArea { clicked => { Cam.zoom = 1.0; Cam.select-lens(0); } }
+                    }
+                    Rectangle {
+                        border-radius: 15px;
+                        background: Cam.lens == 1 ? #ffd60a : transparent;
+                        Text {
+                            text: "1×";
+                            color: Cam.lens == 1 ? #000000 : #ffffff;
+                            font-size: 13px;
+                            font-weight: 700;
+                            horizontal-alignment: center;
+                            vertical-alignment: center;
+                        }
+                        TouchArea { clicked => { Cam.zoom = 1.0; Cam.select-lens(1); } }
+                    }
+                    Rectangle {
+                        border-radius: 15px;
+                        background: Cam.lens == 2 ? #ffd60a : transparent;
+                        Text {
+                            text: "3×";
+                            color: Cam.lens == 2 ? #000000 : #ffffff;
+                            font-size: 13px;
+                            font-weight: 700;
+                            horizontal-alignment: center;
+                            vertical-alignment: center;
+                        }
+                        TouchArea { clicked => { Cam.zoom = 1.0; Cam.select-lens(2); } }
+                    }
+                }
+            }
+        }
+
+        // Pro controls drawer (EV + Focus)
+        if Cam.pro-open: Rectangle {
+            height: Cam.front ? 60px : 114px;
+            background: #121216;
+            border-width: 1px;
+            border-color: #26262e;
+
+            VerticalLayout {
+                padding-left: 14px;
+                padding-right: 14px;
+                padding-top: 8px;
+                padding-bottom: 8px;
+                spacing: 8px;
+
+                // EV row (-100 .. +100 percent)
+                HorizontalLayout {
+                    spacing: 10px;
+                    height: 40px;
+
+                    Text {
+                        width: 68px;
+                        text: "EV " + Cam.manual-exp + "%";
+                        color: #ffd60a;
+                        font-size: 13px;
+                        font-weight: 700;
+                        vertical-alignment: center;
+                    }
+
+                    ev-track := Rectangle {
+                        horizontal-stretch: 1;
+                        height: 36px;
+                        background: transparent;
+
+                        Rectangle {
+                            y: 16px;
+                            height: 4px;
+                            width: 100%;
+                            border-radius: 2px;
+                            background: #2c2c34;
+                        }
+                        Rectangle {
+                            y: 16px;
+                            height: 4px;
+                            width: clamp((Cam.manual-exp + 100) / 200.0, 0.0, 1.0) * parent.width;
+                            border-radius: 2px;
+                            background: #ffd60a;
+                        }
+                        Rectangle {
+                            x: clamp((Cam.manual-exp + 100) / 200.0, 0.0, 1.0) * (parent.width - 24px);
+                            y: 6px;
+                            width: 24px;
+                            height: 24px;
+                            border-radius: 12px;
+                            background: #ffffff;
+                        }
+                        TouchArea {
+                            moved => {
+                                if self.pressed {
+                                    Cam.manual-exp = round(clamp(self.mouse-x / ev-track.width, 0.0, 1.0) * 200.0 - 100.0);
+                                    Cam.set-exp(Cam.manual-exp);
+                                }
+                            }
+                            clicked => {
+                                Cam.manual-exp = round(clamp(self.mouse-x / ev-track.width, 0.0, 1.0) * 200.0 - 100.0);
+                                Cam.set-exp(Cam.manual-exp);
+                            }
+                        }
+                    }
+
+                    Rectangle {
+                        width: 52px;
+                        height: 30px;
+                        y: 5px;
+                        border-radius: 15px;
+                        background: #25252e;
+                        Text { text: "0 EV"; color: #ffffff; font-size: 11px; font-weight: 600; horizontal-alignment: center; vertical-alignment: center; }
+                        TouchArea {
+                            clicked => {
+                                Cam.manual-exp = 0;
+                                Cam.set-exp(0);
+                            }
+                        }
+                    }
+                }
+
+                // Manual focus row (rear lenses only)
+                if !Cam.front: HorizontalLayout {
+                    spacing: 10px;
+                    height: 40px;
+
+                    Text {
+                        width: 68px;
+                        text: "MF " + Cam.focus-pos;
+                        color: #30d158;
+                        font-size: 13px;
+                        font-weight: 700;
+                        vertical-alignment: center;
+                    }
+
+                    mf-track := Rectangle {
+                        horizontal-stretch: 1;
+                        height: 36px;
+                        background: transparent;
+
+                        Rectangle {
+                            y: 16px;
+                            height: 4px;
+                            width: 100%;
+                            border-radius: 2px;
+                            background: #2c2c34;
+                        }
+                        Rectangle {
+                            y: 16px;
+                            height: 4px;
+                            width: clamp((Cam.focus-pos - 100) / 800.0, 0.0, 1.0) * parent.width;
+                            border-radius: 2px;
+                            background: #30d158;
+                        }
+                        Rectangle {
+                            x: clamp((Cam.focus-pos - 100) / 800.0, 0.0, 1.0) * (parent.width - 24px);
+                            y: 6px;
+                            width: 24px;
+                            height: 24px;
+                            border-radius: 12px;
+                            background: #ffffff;
+                        }
+                        TouchArea {
+                            moved => {
+                                if self.pressed {
+                                    Cam.focus-pos = round(clamp(self.mouse-x / mf-track.width, 0.0, 1.0) * 800.0 + 100.0);
+                                    Cam.set-focus(Cam.focus-pos);
+                                }
+                            }
+                            clicked => {
+                                Cam.focus-pos = round(clamp(self.mouse-x / mf-track.width, 0.0, 1.0) * 800.0 + 100.0);
+                                Cam.set-focus(Cam.focus-pos);
+                            }
+                        }
+                    }
+
+                    Rectangle {
+                        width: 52px;
+                        height: 30px;
+                        y: 5px;
+                        border-radius: 15px;
+                        background: Cam.af-busy ? #ffd60a : #25252e;
+                        Text { text: "AF"; color: Cam.af-busy ? #000000 : #ffffff; font-size: 12px; font-weight: 700; horizontal-alignment: center; vertical-alignment: center; }
+                        TouchArea { clicked => { Cam.auto-focus(0.5, 0.5); } }
+                    }
+                }
+            }
+        }
+
+        // Bottom shutter bar
+        Rectangle {
+            height: 112px;
+            background: #0b0b0d;
+
+            HorizontalLayout {
+                padding-left: 28px;
+                padding-right: 28px;
+                alignment: space-between;
+
+                // Last photo thumbnail with clean vector gallery icon fallback
+                Rectangle {
+                    width: 54px;
+                    height: 54px;
+                    y: 29px;
+                    border-radius: 14px;
+                    background: #1c1c22;
+                    border-width: 1.5px;
+                    border-color: #ffffff33;
+                    clip: true;
+
+                    if Cam.has-last-photo: Image {
+                        source: Cam.last-photo;
+                        width: 100%;
+                        height: 100%;
+                        image-fit: cover;
+                    }
+                    if !Cam.has-last-photo: Path {
+                        x: 15px;
+                        y: 15px;
+                        width: 24px;
+                        height: 24px;
+                        viewbox-width: 24;
+                        viewbox-height: 24;
+                        commands: "M 4 5 C 2.9 5 2 5.9 2 7 L 2 17 C 2 18.1 2.9 19 4 19 L 20 19 C 21.1 19 22 18.1 22 17 L 22 7 C 22 5.9 21.1 5 20 5 Z M 4 7 L 20 7 L 20 14.5 L 16.5 11 L 12.5 15 L 9.5 12 L 4 17 Z";
+                        fill: #d1d1d6;
+                    }
+                    TouchArea { clicked => { Cam.open-gallery(); } }
+                }
+
+                // Shutter button
+                Rectangle {
+                    width: 76px;
+                    height: 76px;
+                    y: 18px;
+                    border-radius: 38px;
+                    background: transparent;
+                    border-width: 4px;
+                    border-color: #ffffff;
+
+                    Rectangle {
+                        x: 6px;
+                        y: 6px;
+                        width: 64px;
+                        height: 64px;
+                        border-radius: 32px;
+                        background: sh-ta.pressed ? #c8c8cc : #ffffff;
+                    }
+                    sh-ta := TouchArea {
+                        clicked => { Cam.shoot(); }
+                    }
+                }
+
+                // Flip front/rear button with clean vector refresh/switch arrows
+                Rectangle {
+                    width: 54px;
+                    height: 54px;
+                    y: 29px;
+                    border-radius: 27px;
+                    background: #1e1e24;
+                    border-width: 1px;
+                    border-color: #ffffff22;
+
+                    Path {
+                        x: 14px;
+                        y: 14px;
+                        width: 26px;
+                        height: 26px;
+                        viewbox-width: 24;
+                        viewbox-height: 24;
+                        commands: "M 7 7 H 17 V 10 L 21 6 L 17 2 V 5 H 5 V 11 H 7 V 7 Z M 17 17 H 7 V 14 L 3 18 L 7 22 V 19 H 19 V 13 H 17 V 17 Z";
+                        fill: #ffffff;
+                    }
+                    TouchArea { clicked => { Cam.flip(); } }
+                }
+            }
+        }
+    }
+
+    // Full-screen bright front screen-flash ring-light (covers wide area around preview, click-through via bottom controls)
+    if Cam.front && Cam.flash-on: Rectangle {
+        x: 0px;
+        y: 0px;
+        width: root.width;
+        height: root.height - 112px;
+        border-width: 96px;
+        border-color: #ffffff;
+        background: #ffffff55;
+    }
+
+    // Scale-independent physical UDC pure-black cutout (#000000) directly over the front lens
+    // Physical panel: 1116x2480 -> lens diameter ~76px, top margin ~30px regardless of compositor scale
+    if Cam.front: Rectangle {
+        property <length> dot-sz: (76px / max(Cam.ui-scale, 0.5));
+        x: (root.width - self.dot-sz) / 2;
+        y: (30px / max(Cam.ui-scale, 0.5));
+        width: self.dot-sz;
+        height: self.dot-sz;
+        border-radius: self.dot-sz / 2;
+        background: #000000;
+        border-width: 1.5px;
+        border-color: #3a3a3f;
+    }
+}
