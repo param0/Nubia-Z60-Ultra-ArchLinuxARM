@@ -16,17 +16,67 @@ Requirements on Phone (for Modes 1–3):
   - Booted into custom Recovery (AERA / TWRP / OrangeFox) with adb root & parted
 """
 
+import json
 import os
 import re
 import shutil
 import subprocess
 import sys
 import time
+import urllib.request
 from pathlib import Path
 
+UEFI_REPO = "param0/Nubia-Z60-Ultra-UEFI"
+ARCH_REPO = "param0/Nubia-Z60-Ultra-ArchLinuxARM"
 ESP_SIZE_MB = 512
 MIN_ANDROID_GB = 16
 MIN_ARCH_GB = 16
+
+
+def download_file(url: str, dest: Path) -> Path:
+    print(f"Downloading {dest.name} ...")
+    req = urllib.request.Request(url, headers={"User-Agent": "cerro-installer/2.0"})
+    with urllib.request.urlopen(req) as resp, open(dest, "wb") as out:
+        total = int(resp.headers.get("Content-Length") or 0)
+        done = 0
+        last_pct = -1
+        while True:
+            chunk = resp.read(1024 * 1024)
+            if not chunk:
+                break
+            out.write(chunk)
+            done += len(chunk)
+            if total > 0:
+                pct = int(done * 100 / total)
+                if pct != last_pct:
+                    print(f"\r  {dest.name}: {done / (1024*1024):.1f} / {total / (1024*1024):.1f} MiB ({pct}%)", end="", flush=True)
+                    last_pct = pct
+            else:
+                print(f"\r  {dest.name}: {done / (1024*1024):.1f} MiB", end="", flush=True)
+    print()
+    return dest
+
+
+def fetch_latest_assets(repo: str, name_regex: str, dest_dir: Path) -> list[Path]:
+    api_url = f"https://api.github.com/repos/{repo}/releases/latest"
+    req = urllib.request.Request(api_url, headers={"User-Agent": "cerro-installer/2.0"})
+    with urllib.request.urlopen(req, timeout=20) as resp:
+        rel = json.loads(resp.read().decode("utf-8"))
+    tag = rel.get("tag_name", "latest")
+    assets = [a for a in rel.get("assets", []) if re.search(name_regex, a["name"])]
+    if not assets:
+        die(f"No matching assets ({name_regex}) found in {repo} release {tag}.")
+    print(f"Found {repo} release {tag} ({len(assets)} file(s)):")
+    dest_dir.mkdir(parents=True, exist_ok=True)
+    downloaded = []
+    for a in sorted(assets, key=lambda x: x["name"]):
+        target = dest_dir / a["name"]
+        if target.is_file() and target.stat().st_size == a.get("size", -1):
+            print(f"  Using cached {target.name}")
+            downloaded.append(target)
+        else:
+            downloaded.append(download_file(a["browser_download_url"], target))
+    return downloaded
 
 
 def die(msg: str) -> None:
@@ -235,10 +285,15 @@ def sync_and_flash_uefi(tools_dir: Path, android_boot_img: Path | None) -> None:
         None,
     )
     if not base_uefi:
-        entered = input("\nPath to boot-cerro.img (from GitHub Release): ").strip().strip('"')
-        base_uefi = Path(entered)
-        if not base_uefi.is_file():
-            die(f"File not found: {base_uefi}")
+        ans = input("\nboot-cerro.img not found locally. Download latest UEFI from GitHub? [Y/n]: ").strip().lower()
+        if ans in ("", "y", "yes", "д", "да"):
+            files = fetch_latest_assets(UEFI_REPO, r"^boot-cerro\.img$", Path.cwd() / "downloads")
+            base_uefi = files[0]
+        else:
+            entered = input("Path to boot-cerro.img: ").strip().strip('"')
+            base_uefi = Path(entered)
+            if not base_uefi.is_file():
+                die(f"File not found: {base_uefi}")
 
     out_uefi = Path.cwd() / "boot-uefi-cerro.img"
     cmd = [sys.executable, str(sync_py), "--base", str(base_uefi), "--out", str(out_uefi)]
@@ -320,10 +375,20 @@ def main() -> None:
         print(f"  esp      : {esp_start:.0f} MB .. {esp_end:.0f} MB ({ESP_SIZE_MB} MB FAT32)")
         print(f"  arch     : {arch_start:.0f} MB .. {arch_end:.0f} MB (~{(arch_end - arch_start)/1000.0:.1f} GB ext4)")
 
-    rootfs_s = input("\nOptional path to Arch Linux ARM rootfs (.tar.zst/.tar.gz/.img) [Enter to skip]: ").strip().strip('"')
-    rootfs_path = Path(rootfs_s) if rootfs_s else None
-    if rootfs_path and not rootfs_path.is_file():
-        die(f"Rootfs file not found: {rootfs_path}")
+    print("\nArch Linux ARM rootfs image:")
+    print("  1) Download latest release automatically from GitHub (recommended)")
+    print("  2) Use local .tar.zst / .part00 / .img file")
+    print("  3) Skip rootfs install (partition + UEFI only)")
+    rc = input("Select [1-3] [1]: ").strip() or "1"
+    rootfs_path = None
+    if rc == "1":
+        files = fetch_latest_assets(ARCH_REPO, r"cerro-arch-rootfs.*\.tar\.zst", Path.cwd() / "downloads")
+        rootfs_path = files[0]
+    elif rc == "2":
+        rootfs_s = input("Path to local rootfs (.tar.zst / .part00 / .img): ").strip().strip('"')
+        rootfs_path = Path(rootfs_s) if rootfs_s else None
+        if rootfs_path and not rootfs_path.is_file():
+            die(f"Rootfs file not found: {rootfs_path}")
 
     print("\nWARNING: Partition table on /dev/block/sda will be modified!")
     if input("Type YES to proceed: ").strip() != "YES":
