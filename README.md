@@ -60,20 +60,38 @@ The release rootfs is **intentionally minimal and clean** — zero personal file
 
 ## Quick Install (Windows / Linux / macOS)
 
-1. Download **`cerro-arch-rootfs-v2.0.0.tar.zst`** (all `.part*` files if split) from [Releases](https://github.com/param0/Nubia-Z60-Ultra-ArchLinuxARM/releases) and **`boot-cerro.img`** from [Nubia-Z60-Ultra-UEFI Releases](https://github.com/param0/Nubia-Z60-Ultra-UEFI/releases).
-2. Boot your phone into custom Recovery (**AERA / TWRP / OrangeFox**) and connect via USB-C.
-3. Run the interactive installer from `tools/`:
+**You need:** custom Recovery (**AERA / TWRP / OrangeFox**) flashed to the `recovery` partition, 25 % battery or more, a data cable and a computer with 5 GB of free space.
+
+1. Download [the installer archive](https://github.com/param0/Nubia-Z60-Ultra-ArchLinuxARM/archive/refs/heads/main.zip) and **unpack all of it**.
+2. Boot the phone into Recovery and connect it via USB-C.
+3. Start the installer:
 
 | OS | Run |
 | :--- | :--- |
-| **Linux** | `./tools/install-cerro.sh` (or `python3 tools/install-cerro.py`) |
-| **Windows** | Double-click `tools\install-cerro.cmd` |
-| **macOS** | Double-click `tools/install-cerro.command` |
+| **Windows** | Double-click `tools\install-cerro.cmd` (Python is downloaded if missing) |
+| **Linux** | `./tools/install-cerro.sh` |
+| **macOS** | `bash tools/install-cerro.sh` in Terminal |
 
-### Installation Modes
-- **Mode 1 — Dual-Boot WITH Full `userdata` Backup & Restore**: backs up Android `/data` (apps, settings, keys), shrinks `userdata` by your chosen GB for Arch ARM + 512 MB ESP, installs Arch ARM & UEFI, lets you finish Android setup without PIN, and restores all Android apps & data.
-- **Mode 2 — Dual-Boot (Clean Wipe, Custom GB Split)**: fast clean setup without backing up `/data`.
-- **Mode 3 — Full-Disk Arch Linux ARM**: dedicates the entire `userdata` (~230+ GB) to ESP + Arch Linux ARM.
+The installer downloads and verifies the Arch image, UEFI and `adb` itself. No `fastboot`, fastboot driver, `zstd` or `openssl` is needed. Release files that are already in Downloads are reused.
+
+### Menu
+
+1. **Android + Arch with a data backup** — copies `/data` to the computer and verifies its checksum before anything is erased.
+2. **Android + Arch, clean** — you choose how many GB Arch gets, Android gets the rest.
+3. **Arch only, whole storage.**
+4. **Update UEFI only** — for example after an Android update: the patch level is taken from its `boot.img`.
+5. **Reinstall Arch only** — Android and its data stay.
+6. **Restore Android data from the backup** — after the first Android setup it reinstalls the apps, then restores their data and internal storage.
+
+> Items 1–3 erase Android data. Apps with hardware-protected keys (banks, Signal, authenticators) ask you to sign in again after item 6: those keys cannot be copied.
+
+### If something goes wrong
+
+- Until "Repartitioning" appears no data on the phone is changed: just run the installer again.
+- After that leave the phone in Recovery and run the installer with the same item: it continues from where it stopped.
+- Logs and copies of `boot`, `recovery`, the partition table and your data are in `cerro-install` in your home folder. Keep it until you know everything works.
+- Installed with an older version of the script and the UEFI menu shows no Linux or Android? Run item 4 or 5: UEFI could not read the `esp` file system, the installer rebuilds it and keeps the files.
+- Options for running without questions: `python3 tools/install-cerro.py --help`.
 
 ---
 
