@@ -1,6 +1,6 @@
 <div align="center">
 
-<img src="assets/cerro-arch.svg" width="96" height="96" alt="Cerro Arch ARM Icon"/>
+<img src="assets/banner.jpg" width="100%" alt="Arch Linux ARM with DenialWM on Nubia Z60 Ultra (cerro)"/>
 
 # Nubia Z60 Ultra — Arch Linux ARM
 
@@ -80,7 +80,7 @@ The release rootfs is **intentionally minimal and clean** — zero personal file
 ## Repository Structure
 
 ```text
-├── assets/cerro-arch.svg       # Project icon
+├── assets/                    # Project icon and banner
 ├── cerro-camera/               # Standalone native Rust + Slint 4-camera app source
 ├── tools/
 │   ├── install-cerro.{py,sh,cmd,command}    # Cross-platform multiboot auto-installer

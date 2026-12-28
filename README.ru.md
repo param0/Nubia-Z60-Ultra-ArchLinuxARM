@@ -1,6 +1,6 @@
 <div align="center">
 
-<img src="assets/cerro-arch.svg" width="96" height="96" alt="Cerro Arch ARM Icon"/>
+<img src="assets/banner.jpg" width="100%" alt="Arch Linux ARM with DenialWM on Nubia Z60 Ultra (cerro)"/>
 
 # Nubia Z60 Ultra — Arch Linux ARM
 
