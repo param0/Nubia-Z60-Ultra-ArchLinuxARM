@@ -1,0 +1,64 @@
+{
+  "repo": "Nubia-Z60-Ultra-ArchLinuxARM",
+  "kind": "cerro",
+  "demo_mode": "recovery",
+  "version": "v2.0.1",
+  "title_ru": "Arch Linux ARM",
+  "title_en": "Arch Linux ARM",
+  "connect_ru": "Загрузите телефон в кастомное Recovery (AERA, TWRP или OrangeFox) и подключите кабелем USB-C. Заряд — не ниже 25%.",
+  "connect_en": "Boot the phone into custom Recovery (AERA, TWRP or OrangeFox) and connect it with a USB-C cable. Battery at least 25%.",
+  "modes": [
+    {
+      "key": "1",
+      "slider": true,
+      "title_ru": "Android + Arch с копией данных",
+      "title_en": "Android + Arch with data backup",
+      "desc_ru": "Сохраняет /data Android на ПК, делит память и ставит Arch + меню UEFI.",
+      "desc_en": "Backs up Android /data to PC, partitions storage and installs Arch + UEFI menu.",
+      "erases_ru": "Раздел Android будет пересоздан после создания резервной копии на компьютер.",
+      "erases_en": "Android userdata will be recreated after backing it up to your computer."
+    },
+    {
+      "key": "2",
+      "slider": true,
+      "title_ru": "Android + Arch (чистая установка)",
+      "title_en": "Android + Arch (clean dual-boot)",
+      "desc_ru": "Выбираете размер раздела Arch ползунком, остальное уходит Android.",
+      "desc_en": "Pick Arch partition size with the slider; Android gets the rest.",
+      "erases_ru": "Все данные Android будут стёрты без резервной копии.",
+      "erases_en": "All Android data will be erased without a backup."
+    },
+    {
+      "key": "3",
+      "title_ru": "Только Arch Linux (вся память)",
+      "title_en": "Arch Linux only (whole storage)",
+      "desc_ru": "Отдаёт весь накопитель под Arch Linux ARM без Android.",
+      "desc_en": "Allocates the entire internal storage to Arch Linux ARM.",
+      "erases_ru": "Android и все данные на телефоне будут полностью стёрты.",
+      "erases_en": "Android and all data on the phone will be completely erased."
+    },
+    {
+      "key": "5",
+      "title_ru": "Переустановить только Arch",
+      "title_en": "Reinstall Arch only",
+      "desc_ru": "Обновляет rootfs Arch Linux ARM, не трогая Android и его данные.",
+      "desc_en": "Reflashes Arch Linux ARM rootfs while keeping Android and its data.",
+      "erases_ru": "Будет перезаписан только раздел Arch Linux ARM.",
+      "erases_en": "Only the Arch Linux ARM partition will be overwritten."
+    },
+    {
+      "key": "4",
+      "title_ru": "Обновить только UEFI и меню",
+      "title_en": "Update UEFI & boot menu only",
+      "desc_ru": "Обновляет загрузчик и синхронизирует патч безопасности Android.",
+      "desc_en": "Updates UEFI bootloader and syncs the Android security patch level."
+    },
+    {
+      "key": "6",
+      "title_ru": "Вернуть данные Android из копии",
+      "title_en": "Restore Android data from backup",
+      "desc_ru": "Восстанавливает приложения и внутреннюю память после первой настройки Android.",
+      "desc_en": "Restores apps and internal storage after Android's initial setup."
+    }
+  ]
+}

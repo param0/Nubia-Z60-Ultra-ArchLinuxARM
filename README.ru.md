@@ -1,94 +1,96 @@
-<div align="center">
+<a href="https://param0.github.io/Nubia-Z60-Ultra-ArchLinuxARM/?lang=ru"><img src="assets/banner.jpg" width="100%" alt="Arch Linux ARM на nubia Z60 Ultra"></a>
 
-<img src="assets/banner.jpg" width="100%" alt="Arch Linux ARM with DenialWM on Nubia Z60 Ultra (cerro)"/>
+# Arch Linux ARM на nubia Z60 Ultra
 
-# Nubia Z60 Ultra — Arch Linux ARM
+Полноценный Mainline Linux 7.2 и Arch Linux ARM (aarch64) на nubia Z60 Ultra (cerro / NX721J): 120 Гц OLED, все четыре камеры, сотовая связь, звонки, SMS, Wi-Fi 7 и мобильные оболочки Denial Mobile, CheipOS и Phosh.
 
-**Повседневный Mainline Linux 7.2 + Arch Linux ARM (`aarch64`) для Nubia Z60 Ultra (`cerro` / `NX721J`, Snapdragon 8 Gen 3 / SM8650).**
+**[Скачать релиз](../../releases/latest)** &nbsp;·&nbsp; **[Попробовать установщик в браузере](https://param0.github.io/Nubia-Z60-Ultra-ArchLinuxARM/?lang=ru#install)** &nbsp;·&nbsp; [Страница проекта](https://param0.github.io/Nubia-Z60-Ultra-ArchLinuxARM/?lang=ru) &nbsp;·&nbsp; [In English](README.md)
 
-Чистый, «полуголый» базовый образ без лишнего софта и личных данных, но с настроенными мобильными окружениями **Denial Mobile**, **CheipOS 0.6.42**, **Phosh** и **SDDM**, всеми 4 камерами и нативным приложением камеры на Rust, 120 Гц OLED, звонками, автоповоротом и автоустановщиком для **Windows / Linux / macOS**.
+## Что работает
 
-![Kernel](https://img.shields.io/badge/Ядро-Mainline%207.2--rc5-283852?style=flat-square)
-![Shells](https://img.shields.io/badge/Окружения-Denial%20%7C%20CheipOS%20%7C%20Phosh-191D24?style=flat-square)
-![Cameras](https://img.shields.io/badge/Камеры-4%20модуля%20(0.5x%20%2F%201x%20%2F%203x%20%2F%20UDC)-283852?style=flat-square)
-![Display](https://img.shields.io/badge/Экран-1116x2480%20%40%20120Гц%20OLED-191D24?style=flat-square)
-![Tools](https://img.shields.io/badge/Установщик-Windows%20%7C%20Linux%20%7C%20macOS-283852?style=flat-square)
+<a href="https://param0.github.io/Nubia-Z60-Ultra-ArchLinuxARM/?lang=ru#works"><picture><source media="(prefers-color-scheme: dark)" srcset="assets/status-ru-dark.svg"><img src="assets/status-ru-light.svg" width="100%" alt="Arch Linux ARM на nubia Z60 Ultra"></picture></a>
 
-[English](README.md) · [Русский](README.ru.md) · [Релизы](https://github.com/param0/Nubia-Z60-Ultra-ArchLinuxARM/releases) · [UEFI Загрузчик](https://github.com/param0/Nubia-Z60-Ultra-UEFI)
+Синяя плитка работает, с рамкой — частично, серая — пока нет. На [странице проекта](https://param0.github.io/Nubia-Z60-Ultra-ArchLinuxARM/?lang=ru#works) плитки можно нажимать, а ниже те же подробности списком:
 
-</div>
+<details>
+<summary><b>Подробный список возможностей</b></summary>
+<br>
+
+- **Экран 120 Гц**. 1116×2480 при 120 Гц, аппаратное ускорение freedreno (Vulkan и OpenGL) и нативный вырез подэкранной камеры.
+- **Сенсор**. Goodix GT9916 по SPI: мультитач, щипок для зума и автоотключение экрана у уха во время звонка.
+- **Все 4 камеры**. Ультраширик OV50E40, основная IMX800, телевик OV64B и фронтальная UDC OV12D2Q в нативном приложении cerro-camera (Rust + Slint) + виртуальные камеры для звонков.
+- **Wi-Fi 7 и BT**. Qualcomm WCN7850 (ath12k) + Bluetooth BlueZ с аудиопрофилями HFP и A2DP.
+- **Звонки и SMS**. Мобильный интернет, голосовые вызовы через GNOME Calls, SMS и датчик приближения.
+- **Звук и микрофон**. Стереодинамики и чистый микрофон с настроенным профилем ALSA UCM2 без перегруза.
+- **Датчики**. Акселерометр и датчик приближения (iio-sensor-proxy), автоповорот экрана и ориентация фото.
+- **USB-C и DP**. Быстрая зарядка, USB OTG и вывод картинки на внешний монитор через DisplayPort Alt-Mode.
+- **Вибрация**. Линейный вибромотор для тактильного отклика и звонков.
+- **Три оболочки**. Выбор при входе в SDDM: Denial Mobile (Flutter), CheipOS 0.6.42 (Rust/Slint) и Phosh (GTK).
+- **Отпечаток**. Подэкранный сканер Goodix GF95xx закрыт прошивкой TrustZone (QSEE TA + LHBM).
+- **Чистый образ**. Ноль личных файлов и лишнего софта; при первом запуске генерируются свежие SSH-ключи и расширяется ext4.
+
+</details>
+
+## Установка через браузер (Windows / Linux / macOS)
+
+Нужен разблокированный загрузчик и кастомное Recovery (AERA, TWRP или OrangeFox). Флешка, fastboot и ручная разметка не нужны.
+
+1. Скачайте [архив репозитория](https://github.com/param0/Nubia-Z60-Ultra-ArchLinuxARM/archive/refs/heads/main.zip) и распакуйте его целиком.
+2. Запустите `install.cmd` в Windows (Python и `adb`/`fastboot` скачаются сами, если их нет), `./install.sh` в Linux или `install.command` в macOS.
+3. Откроется мастер в браузере: он найдёт телефон, сам скачает последний релиз, проверит контрольные суммы и проведёт установку по шагам.
+
+1. **Подготовьте телефон.** Разблокируйте загрузчик, прошейте AERA, TWRP или OrangeFox в раздел recovery и зарядите телефон минимум до 25%.
+2. **Запустите автоустановщик.** Распакуйте архив и откройте <code>install.cmd</code> (Windows), <code>./install.sh</code> (Linux) или <code>install.command</code> (macOS).
+3. **Выберите схему и размер.** Дуалбут с Android (с резервной копией или чистый), только Arch или переустановка. Образ rootfs и UEFI скачаются и проверятся сами.
+
+<details>
+<summary><b>Запуск из командной строки (без браузера)</b></summary>
+<br>
+
+```sh
+./install.sh --console
+```
+
+Все параметры покажет `./install.sh --help`.
+
+</details>
+
+<details>
+<summary><b>Учётные данные и оболочки</b></summary>
+<br>
+
+В чистом образе v2.0.1 предустановлены **Denial Mobile**, **CheipOS 0.6.42** и **Phosh** (выбираются на экране входа SDDM), нативное приложение **cerro-camera** (4 объектива), **cerro-vcam** (`/dev/video20`, `/dev/video21`), Alacritty и GNOME Calls.
+
+Логин по умолчанию: `alarm` / `alarm` (`root` / `root`) — смените после первого входа.
+
+</details>
+
+## Частые вопросы
+
+<details>
+<summary><b>Какие логин и пароль по умолчанию?</b></summary>
+<br>
+
+Пользователь: <code>alarm</code> / <code>alarm</code>, root: <code>root</code> / <code>root</code>. Смените пароли после первого входа командой <code>passwd</code>.
+
+</details>
+
+<details>
+<summary><b>Можно ли поставить рядом с Windows 11?</b></summary>
+<br>
+
+Да! Если нужен триплбут Android + Arch Linux + Windows 11, удобнее сразу использовать установщик <a href="https://param0.github.io/Nubia-Z60-Ultra-Windows/">Windows 11 для Z60 Ultra</a> — он делит память на все три системы сразу.
+
+</details>
+
+<details>
+<summary><b>Где лежат резервные копии и логи?</b></summary>
+<br>
+
+В папке <code>cerro-install</code> в вашем домашнем каталоге (резервные копии <code>boot</code>, таблицы разделов и данных Android).
+
+</details>
 
 ---
 
-## Статус железа
-
-| Подсистема | Статус | Подробности |
-| :--- | :---: | :--- |
-| **Экран и GPU** | Работает | 1116×2480 @ **120 Гц** OLED, Adreno 750 (`freedreno` / Mesa Vulkan и OpenGL) |
-| **Тачскрин** | Работает | Goodix GT9916 (`goodix_berlin_spi`, 10 касаний + зум двумя пальцами) |
-| **Все 4 камеры** | Работает | Ширик `0.5×` (OV50E40), Основная `1×` (IMX800), Перископ `3×` (OV64B), Фронталка UDC (OV12D2Q) с аппаратным AF/MF, EV, вспышкой и виртуальными камерами `v4l2loopback` |
-| **Вырез под UDC-фронталку** | Работает | Точный чёрный OLED-вырез `#000000` (не зависит от масштаба) в `cerro-camera` и в системном слое Denial Mobile (`cerro_denial_desktop`) |
-| **Wi-Fi 7 и Bluetooth** | Работает | Qualcomm WCN7850 (`ath12k` + BlueZ HFP/A2DP) |
-| **Связь / Звонки / SMS** | Работает | ModemManager + `gnome-calls` + `cerro-call-proximity` (гасит экран и блокирует тач у уха) |
-| **Звук и микрофоны** | Работает | WCD9395 + настроенный ALSA UCM2 (`ADC1=15`, `TX_DEC0=98` — чистый голос без перегруза) |
-| **Датчики и автоповорот** | Работает | Акселерометр + приближение (`iio-sensor-proxy`, `cerro-denial-rotate`, ориентация фото) |
-| **USB-C / Зарядка / OTG** | Работает | Быстрая зарядка, вывод видео DisplayPort Alt-Mode, USB OTG |
-| **Вибромотор** | Работает | AW86927 |
-| **Подэкранный отпечаток** | В работе / Заблокирован | Goodix GF95xx (`qup0_se3`) заперт в TrustZone (`goodixfp.mbn` QSEE TA + требуется аппаратный OLED LHBM) |
-
----
-
-## Предустановленные окружения (выбираются в SDDM)
-
-Образ **максимально чистый и полуголый** — без личных файлов, аккаунтов, Steam, Telegram, прокси/VPN, кэшей и фотографий. Оставлены только базовые утилиты и настроенные оболочки:
-
-1. **Denial Mobile** — современная Flutter-оболочка на Wayland с нашим **нативным плагином UDC-выреза** (`cerro_denial_desktop`), автоповоротом (`cerro-denial-rotate.service`), гашением экрана у уха в звонках (`cerro-call-proximity.service`) и русской клавиатурой.
-2. **CheipOS 0.6.42** — Rust/Slint оболочка со всеми правками под Z60 Ultra: 4 камеры, фикс песочницы `/dev/media` (работают приложения Linux и плавающие окна), полный русский перевод (1111 строк), исправленная шторка, SMS и форма значков.
-3. **Phosh** — классическая мобильная оболочка GTK/Wayland.
-4. **Базовые утилиты** — независимое приложение камеры **`cerro-camera`** (Rust + Slint: 4 модуля, фокус по тапу, живые ползунки EV/MF, зум 2 пальцами, подсветка фронталки), виртуальные камеры **`cerro-vcam`** (`/dev/video20` фронталка + `/dev/video21` основная для видеозвонков и кружков), **Alacritty + Zsh + Fastfetch**, **GNOME Calls**.
-
-### Логин и пароль по умолчанию (смените после первого входа!)
-
-| Учётная запись | Логин | Пароль |
-| :--- | :---: | :---: |
-| **Пользователь** | `alarm` | `alarm` |
-| **Root** | `root` | `root` |
-
-> При первом запуске `cerro-firstboot.service` сам сгенерирует новые ключи SSH-хоста и расширит ext4-раздел на весь выделенный объём.
-
----
-
-## Быстрая установка (Windows / Linux / macOS)
-
-**Что нужно:** телефон с кастомным Recovery (**AERA / TWRP / OrangeFox**), прошитым в раздел `recovery`, заряд от 25 %, кабель для передачи данных, компьютер с 5 ГБ свободного места.
-
-1. Скачайте [архив с установщиком](https://github.com/param0/Nubia-Z60-Ultra-ArchLinuxARM/archive/refs/heads/main.zip) и **распакуйте его целиком**.
-2. Загрузите телефон в Recovery и подключите по USB-C.
-3. Запустите установщик:
-
-| Система | Запуск |
-| :--- | :--- |
-| **Windows** | Двойной клик по `tools\install-cerro.cmd` (Python скачается сам, если его нет) |
-| **Linux** | `./tools/install-cerro.sh` |
-| **macOS** | `bash tools/install-cerro.sh` в Терминале |
-
-Образ Arch, UEFI и `adb` установщик скачает и проверит сам. Ставить `fastboot`, его драйвер, `zstd` или `openssl` не нужно. Уже скачанные файлы релиза подхватываются из «Загрузок».
-
-### Пункты меню
-
-1. **Android + Arch с копией данных** — сохраняет `/data` на компьютер и сверяет контрольную сумму до того, как что-либо стереть.
-2. **Android + Arch начисто** — вы выбираете, сколько ГБ отдать Arch, остальное получает Android.
-3. **Только Arch на весь накопитель.**
-4. **Обновить только UEFI** — например, после обновления Android: дата патча берётся из его `boot.img`.
-5. **Переустановить только Arch** — Android и его данные не затрагиваются.
-6. **Вернуть данные Android из копии** — после первой настройки Android ставит приложения заново и возвращает их данные и внутреннюю память.
-
-> Пункты 1–3 стирают данные Android. Приложения с аппаратными ключами (банки, Signal, аутентификаторы) после пункта 6 попросят войти заново: эти ключи скопировать нельзя.
-
-### Если что-то пошло не так
-
-- До надписи «Размечаю накопитель» данные на телефоне не меняются: можно просто запустить установщик снова.
-- После неё оставьте телефон в Recovery и запустите установщик с тем же пунктом — он продолжит с места обрыва.
-- Журналы, копии `boot`, `recovery`, таблицы разделов и данных лежат в папке `cerro-install` в домашнем каталоге. Не удаляйте её, пока не убедитесь, что всё работает.
-- Ставили прежней версией скрипта и в меню UEFI нет Linux или Android? Запустите пункт 4 или 5: раздел `esp` был отформатирован так, что UEFI его не читал, установщик переделает его с сохранением файлов.
-- Все параметры для запуска без вопросов: `python3 tools/install-cerro.py --help`.
+Другие проекты для nubia Z60 Ultra (`cerro`): [Windows 11](https://github.com/param0/Nubia-Z60-Ultra-Windows) · [UEFI Boot Menu](https://github.com/param0/Nubia-Z60-Ultra-UEFI) · [Infinity X 17](https://github.com/param0/infinity-x-cerro) · [uwuAOSP 17](https://github.com/param0/uwuaosp-cerro) · [AERA Recovery](https://github.com/param0/aera-cerro-build)

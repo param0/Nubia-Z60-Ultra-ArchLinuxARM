@@ -1,0 +1,39 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1240 208" width="1240" height="208" role="img" aria-label="Arch Linux ARM on the nubia Z60 Ultra" font-family="'Segoe UI Variable Text','Segoe UI',system-ui,-apple-system,'Noto Sans',Roboto,sans-serif">
+<title>Arch Linux ARM on the nubia Z60 Ultra</title>
+<g><title>120 Hz Display: works</title><rect x="2" y="2" width="196" height="96" rx="8" fill="#4cc2ff" stroke="#4cc2ff" stroke-width="1.5"/>
+<path transform="translate(15 13)" d="M4 5h16v11H4zM9 20h6M12 16v4" fill="none" stroke="#04161f" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/>
+<text x="16" y="62" font-size="16.500" font-weight="600" fill="#04161f">120 Hz Display</text><text x="16" y="82" font-size="13.500" fill="#0b3a52">OLED + Adreno 750</text></g>
+<g><title>Touchscreen: works</title><rect x="210" y="2" width="196" height="96" rx="8" fill="#4cc2ff" stroke="#4cc2ff" stroke-width="1.5"/>
+<path transform="translate(223 13)" d="M9 11V5.6a1.6 1.6 0 0 1 3.2 0V11l4.6.9a2 2 0 0 1 1.6 2.3l-.6 3.4a3.4 3.4 0 0 1-3.3 2.9h-2.7a3.4 3.4 0 0 1-2.7-1.3L5.6 15a1.5 1.5 0 0 1 2.2-2L9 14z" fill="none" stroke="#04161f" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/>
+<text x="224" y="62" font-size="16.500" font-weight="600" fill="#04161f">Touchscreen</text><text x="224" y="82" font-size="13.500" fill="#0b3a52">10-finger multitouch</text></g>
+<g><title>All 4 cameras: works</title><rect x="418" y="2" width="196" height="96" rx="8" fill="#4cc2ff" stroke="#4cc2ff" stroke-width="1.5"/>
+<path transform="translate(431 13)" d="M4 8h3.4l1.4-2.4h6.4L16.6 8H20v11H4zM8.7 13.3a3.3 3.3 0 1 0 6.6 0 3.3 3.3 0 1 0-6.6 0" fill="none" stroke="#04161f" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/>
+<text x="432" y="62" font-size="16.500" font-weight="600" fill="#04161f">All 4 cameras</text><text x="432" y="82" font-size="13.500" fill="#0b3a52">0.5× / 1× / 3× / UDC</text></g>
+<g><title>Wi-Fi 7 &amp; BT: works</title><rect x="626" y="2" width="196" height="96" rx="8" fill="#4cc2ff" stroke="#4cc2ff" stroke-width="1.5"/>
+<path transform="translate(639 13)" d="M3.5 9.5a12 12 0 0 1 17 0M6.4 12.6a8 8 0 0 1 11.2 0M9.3 15.6a4 4 0 0 1 5.4 0M12 18.6h.01" fill="none" stroke="#04161f" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/>
+<text x="640" y="62" font-size="16.500" font-weight="600" fill="#04161f">Wi-Fi 7 &amp; BT</text><text x="640" y="82" font-size="13.500" fill="#0b3a52">WCN7850</text></g>
+<g><title>Calls &amp; SMS: works</title><rect x="834" y="2" width="196" height="96" rx="8" fill="#4cc2ff" stroke="#4cc2ff" stroke-width="1.5"/>
+<path transform="translate(847 13)" d="M6 4h3.4l1.6 4.2-2.2 1.6a11 11 0 0 0 5.4 5.4l1.6-2.2L20 14.6V18a2 2 0 0 1-2.2 2A15.6 15.6 0 0 1 4 6.2 2 2 0 0 1 6 4z" fill="none" stroke="#04161f" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/>
+<text x="848" y="62" font-size="16.500" font-weight="600" fill="#04161f">Calls &amp; SMS</text><text x="848" y="82" font-size="13.500" fill="#0b3a52">ModemManager + LTE</text></g>
+<g><title>Audio &amp; mic: works</title><rect x="1042" y="2" width="196" height="96" rx="8" fill="#4cc2ff" stroke="#4cc2ff" stroke-width="1.5"/>
+<path transform="translate(1055 13)" d="M4 10v4h3.5L12 18V6l-4.5 4zM15.5 9a4.2 4.2 0 0 1 0 6M18 6.6a7.6 7.6 0 0 1 0 10.8" fill="none" stroke="#04161f" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/>
+<text x="1056" y="62" font-size="16.500" font-weight="600" fill="#04161f">Audio &amp; mic</text><text x="1056" y="82" font-size="13.500" fill="#0b3a52">WCD9395 + UCM2</text></g>
+<g><title>Sensors: works</title><rect x="2" y="110" width="196" height="96" rx="8" fill="#4cc2ff" stroke="#4cc2ff" stroke-width="1.5"/>
+<path transform="translate(15 121)" d="M8 4h8v13H8zM4 9a9 9 0 0 0 3 10M4 20l3-1-1-3M20 15a9 9 0 0 0-3-10M20 4l-3 1 1 3" fill="none" stroke="#04161f" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/>
+<text x="16" y="170" font-size="16.500" font-weight="600" fill="#04161f">Sensors</text><text x="16" y="190" font-size="13.500" fill="#0b3a52">rotation &amp; proximity</text></g>
+<g><title>USB-C &amp; DP: works</title><rect x="210" y="110" width="196" height="96" rx="8" fill="#4cc2ff" stroke="#4cc2ff" stroke-width="1.5"/>
+<path transform="translate(223 121)" d="M9 4h6v5H9zM7 9h10v7a4 4 0 0 1-4 4h-2a4 4 0 0 1-4-4zM11 6.5h.01M13 6.5h.01" fill="none" stroke="#04161f" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/>
+<text x="224" y="170" font-size="16.500" font-weight="600" fill="#04161f">USB-C &amp; DP</text><text x="224" y="190" font-size="13.500" fill="#0b3a52">charge, OTG, display</text></g>
+<g><title>Haptics: works</title><rect x="418" y="110" width="196" height="96" rx="8" fill="#4cc2ff" stroke="#4cc2ff" stroke-width="1.5"/>
+<path transform="translate(431 121)" d="M8 5h8v14H8zM5 9v6M2.6 10.5v3M19 9v6M21.4 10.5v3" fill="none" stroke="#04161f" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/>
+<text x="432" y="170" font-size="16.500" font-weight="600" fill="#04161f">Haptics</text><text x="432" y="190" font-size="13.500" fill="#0b3a52">AW86927 LRA</text></g>
+<g><title>Three shells: works</title><rect x="626" y="110" width="196" height="96" rx="8" fill="#4cc2ff" stroke="#4cc2ff" stroke-width="1.5"/>
+<path transform="translate(639 121)" d="M12 4l9 4.5-9 4.5-9-4.5L12 4zM3 12.5l9 4.5 9-4.5M3 16.5l9 4.5 9-4.5" fill="none" stroke="#04161f" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/>
+<text x="640" y="170" font-size="16.500" font-weight="600" fill="#04161f">Three shells</text><text x="640" y="190" font-size="13.500" fill="#0b3a52">Denial / CheipOS / Phosh</text></g>
+<g><title>Fingerprint: no</title><rect x="834" y="110" width="196" height="96" rx="8" fill="#22262b" stroke="#2f343a" stroke-width="1.5"/>
+<path transform="translate(847 121)" d="M7 18a14 14 0 0 0 1-6 4 4 0 0 1 8 0 20 20 0 0 1-.6 6M12 12a18 18 0 0 1-1.6 7.6M5 14.5A9 9 0 0 0 5 12a7 7 0 0 1 12-5M19 10.5a18 18 0 0 1-.2 5" fill="none" stroke="#8f959c" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/>
+<text x="848" y="170" font-size="16.500" font-weight="600" fill="#8f959c">Fingerprint</text><text x="848" y="190" font-size="13.500" fill="#8f959c">TrustZone locked</text></g>
+<g><title>Clean image: works</title><rect x="1042" y="110" width="196" height="96" rx="8" fill="#4cc2ff" stroke="#4cc2ff" stroke-width="1.5"/>
+<path transform="translate(1055 121)" d="M12 3l7 3v5c0 4.5-3 8.3-7 10-4-1.7-7-5.5-7-10V6l7-3z" fill="none" stroke="#04161f" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/>
+<text x="1056" y="170" font-size="16.500" font-weight="600" fill="#04161f">Clean image</text><text x="1056" y="190" font-size="13.500" fill="#0b3a52">alarm / alarm</text></g>
+</svg>
